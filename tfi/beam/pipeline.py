@@ -1,8 +1,38 @@
 import json
+import logging
 from datetime import datetime, timezone
 import apache_beam as beam
 from apache_beam import pvalue
 from apache_beam.metrics import Metrics
+from apache_beam.options.pipeline_options import PipelineOptions
+from apache_beam.transforms.trigger import AfterCount, AfterWatermark, AccumulationMode
+from apache_beam.transforms.window import FixedWindows, GlobalWindows, Sessions, TimestampedValue
+from apache_beam.utils.windowed_value import PaneInfoTiming
+
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+class TaxisPipelineOptions(PipelineOptions):
+    """Parametros personalizados para alternar entre modo local y nube."""
+
+    @classmethod
+    def _add_argparse_args(cls, parser):
+        parser.add_argument(
+            "--input_mode",
+            default="local",
+            choices=["local", "pubsub"],
+            help="Origen de datos: 'local' (archivo JSONL) o 'pubsub' (streaming GCP).",
+        )
+        parser.add_argument(
+            "--local_file",
+            default="scripts/sample_dev_5000.jsonl",
+            help="Ruta al archivo JSONL para desarrollo local.",
+        )
+        parser.add_argument(
+            "--subscription",
+            default="",
+            help="Suscripcion de Pub/Sub (projects/PROYECTO/subscriptions/NOMBRE).",
+        )
 
 
 class ValidarYParsearMensaje(beam.DoFn):
@@ -16,6 +46,11 @@ class ValidarYParsearMensaje(beam.DoFn):
 
     def _crear_error(self, raw_payload, motivo):
         self.contador_invalidos.inc()
+        logging.warning(json.dumps({
+            "severity": "WARNING",
+            "evento": "MENSAJE_RECHAZADO_DLQ",
+            "motivo_rechazo": motivo,
+        }))
         registro_error = {
             "raw_payload": str(raw_payload),
             "motivo_rechazo": motivo,
@@ -86,7 +121,7 @@ class AsignarEventTime(beam.DoFn):
 
     def process(self, dato):
         unix_ts = dato.pop("_unix_ts")
-        yield beam.window.TimestampedValue(dato, unix_ts)
+        yield TimestampedValue(dato, unix_ts)
 
 
 class EliminarDuplicados(beam.DoFn):
@@ -144,9 +179,21 @@ class CombinadorMetricasMinuto(beam.CombineFn):
 
 
 class FormatearMetricasMinuto(beam.DoFn):
-    """Agrega los limites de inicio/fin de la ventana al resumen por minuto."""
+    """Agrega limites de ventana y registra metricas si el disparo fue por dato tardio."""
 
-    def process(self, metricas, window=beam.DoFn.WindowParam):
+    def __init__(self):
+        self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
+
+    def process(self, metricas, window=beam.DoFn.WindowParam, pane_info=beam.DoFn.PaneInfoParam):
+        if pane_info.timing == PaneInfoTiming.LATE:
+            self.contador_tardios.inc()
+            logging.warning(json.dumps({
+                "severity": "WARNING",
+                "evento": "VENTANA_MINUTO_ACTUALIZADA_POR_DATO_TARDIO",
+                "window_start": window.start.to_utc_datetime().isoformat(),
+                "window_end": window.end.to_utc_datetime().isoformat(),
+            }))
+
         yield {
             "window_start": window.start.to_utc_datetime().isoformat(),
             "window_end": window.end.to_utc_datetime().isoformat(),
@@ -191,20 +238,54 @@ class ConsolidarResumenViaje(beam.DoFn):
         }
 
 
+def escribir_bigquery(tabla):
+    """Helper configurado para insercion en streaming hacia BigQuery."""
+    return beam.io.WriteToBigQuery(
+        table=tabla,
+        method=beam.io.WriteToBigQuery.Method.STREAMING_INSERTS,
+        write_disposition=beam.io.BigQueryDisposition.WRITE_APPEND,
+        create_disposition=beam.io.BigQueryDisposition.CREATE_NEVER,
+    )
+
+
 def run():
-    with beam.Pipeline() as pipeline:
+    options = PipelineOptions()
+    taxis_opts = options.view_as(TaxisPipelineOptions)
+
+    with beam.Pipeline(options=options) as pipeline:
+        # 1. Lectura segun modo (local o Pub/Sub)
+        if taxis_opts.input_mode == "pubsub":
+            if not taxis_opts.subscription:
+                raise ValueError("Debes indicar --subscription cuando --input_mode=pubsub")
+            lineas_crudas = (
+                pipeline
+                | "Leer Pub/Sub" >> beam.io.ReadFromPubSub(subscription=taxis_opts.subscription)
+                | "Decodificar UTF-8" >> beam.Map(lambda b: b.decode("utf-8"))
+            )
+        else:
+            lineas_crudas = (
+                pipeline
+                | "Leer muestra local" >> beam.io.ReadFromText(taxis_opts.local_file)
+            )
+
+        # 2. Validacion y separacion de errores (DLQ)
         resultados = (
-            pipeline
-            | "Leer muestra local" >> beam.io.ReadFromText("scripts/sample_dev_5000.jsonl")
+            lineas_crudas
             | "Parsear y Validar" >> beam.ParDo(ValidarYParsearMensaje()).with_outputs(
                 ValidarYParsearMensaje.OUTPUT_DLQ, main="validos"
             )
         )
 
+        # 3. Event Time y Deduplicacion (con tolerancia de 120s para datos tardios)
         limpios = (
             resultados.validos
             | "Asignar Event Time" >> beam.ParDo(AsignarEventTime())
-            | "Ventana para deduplicar" >> beam.WindowInto(beam.window.FixedWindows(60))
+            | "Ventana deduplicar" >> beam.WindowInto(
+                FixedWindows(60),
+                trigger=AfterWatermark(late=AfterCount(1)),
+                accumulation_mode=AccumulationMode.DISCARDING,
+                allowed_lateness=120,
+            )
             | "Crear clave unica" >> beam.Map(
                 lambda d: ((d["ride_id"], d.get("point_idx"), d["timestamp"]), d)
             )
@@ -212,54 +293,70 @@ def run():
             | "Quedarse con unico" >> beam.ParDo(EliminarDuplicados())
         )
 
-        # RAMA 1: CAPA PLATA (solo pickup y dropoff)
+        # 4. Rama Plata (solo inicio y fin de viaje)
         capa_plata = (
             limpios
-            | "Plata: Ventana global" >> beam.WindowInto(beam.window.GlobalWindows())
-            | "Plata: Filtrar inicio y fin" >> beam.Filter(lambda d: d["ride_status"] in ("pickup", "dropoff"))
+            | "Plata: Ventana global" >> beam.WindowInto(GlobalWindows())
+            | "Plata: Filtrar pickup/dropoff" >> beam.Filter(lambda d: d["ride_status"] in ("pickup", "dropoff"))
             | "Plata: Formatear esquema" >> beam.Map(formatear_capa_plata)
         )
 
-        # RAMA 2: CAPA ORO 1 (metricas en ventanas fijas de 1 minuto)
+        # 5. Rama Oro 1 (ventanas fijas de 1 minuto con allowed_lateness=120s)
         oro_minuto = (
             limpios
-            | "Oro Minuto: Ventana fija 60s" >> beam.WindowInto(beam.window.FixedWindows(60))
-            | "Oro Minuto: Agregar metricas" >> beam.CombineGlobally(CombinadorMetricasMinuto()).without_defaults()
-            | "Oro Minuto: Formatear salida" >> beam.ParDo(FormatearMetricasMinuto())
+            | "Oro Minuto: Ventana 60s" >> beam.WindowInto(
+                FixedWindows(60),
+                trigger=AfterWatermark(late=AfterCount(1)),
+                accumulation_mode=AccumulationMode.ACCUMULATING,
+                allowed_lateness=120,
+            )
+            | "Oro Minuto: Agregar" >> beam.CombineGlobally(CombinadorMetricasMinuto()).without_defaults()
+            | "Oro Minuto: Formatear" >> beam.ParDo(FormatearMetricasMinuto())
         )
 
-        # RAMA 3: CAPA ORO 2 (resumen por viaje con ventanas de sesion de 5 min)
+        # 6. Rama Oro 2 (ventanas de sesion de 5 minutos por ride_id)
         oro_viajes = (
             limpios
-            | "Oro Viajes: Ventana sesion 300s" >> beam.WindowInto(beam.window.Sessions(300))
-            | "Oro Viajes: Clave por ride_id" >> beam.Map(lambda d: (d["ride_id"], d))
-            | "Oro Viajes: Agrupar sesion" >> beam.GroupByKey()
-            | "Oro Viajes: Consolidar viaje" >> beam.ParDo(ConsolidarResumenViaje())
+            | "Oro Viajes: Sesion 300s" >> beam.WindowInto(
+                Sessions(300),
+                trigger=AfterWatermark(late=AfterCount(1)),
+                accumulation_mode=AccumulationMode.ACCUMULATING,
+                allowed_lateness=120,
+            )
+            | "Oro Viajes: Clave ride_id" >> beam.Map(lambda d: (d["ride_id"], d))
+            | "Oro Viajes: Agrupar" >> beam.GroupByKey()
+            | "Oro Viajes: Consolidar" >> beam.ParDo(ConsolidarResumenViaje())
         )
 
-        # Imprimimos 2 muestras de cada tabla para verificar los esquemas
-        (
-            capa_plata
-            | "Muestra Plata" >> beam.combiners.Sample.FixedSizeGlobally(2)
-            | "Unpack Plata" >> beam.FlatMap(lambda x: x)
-            | "Print Plata" >> beam.Map(lambda r: print("[PLATA]:", r))
-        )
-
-        (
-            oro_minuto
-            | "Oro Minuto a Global" >> beam.WindowInto(beam.window.GlobalWindows())
-            | "Muestra Oro Minuto" >> beam.combiners.Sample.FixedSizeGlobally(2)
-            | "Unpack Oro Minuto" >> beam.FlatMap(lambda x: x)
-            | "Print Oro Minuto" >> beam.Map(lambda r: print("[ORO-MINUTO]:", r))
-        )
-
-        (
-            oro_viajes
-            | "Oro Viajes a Global" >> beam.WindowInto(beam.window.GlobalWindows())
-            | "Muestra Oro Viajes" >> beam.combiners.Sample.FixedSizeGlobally(2)
-            | "Unpack Oro Viajes" >> beam.FlatMap(lambda x: x)
-            | "Print Oro Viajes" >> beam.Map(lambda r: print("[ORO-VIAJE]:", r))
-        )
+        # 7. Destino de salida segun modo
+        if taxis_opts.input_mode == "pubsub":
+            resultados.dlq | "BQ: Escribir DLQ" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_errores.dlq_mensajes")
+            capa_plata | "BQ: Escribir Plata" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_plata.eventos_viaje")
+            oro_minuto | "BQ: Escribir Oro Minuto" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_oro.metricas_minuto")
+            oro_viajes | "BQ: Escribir Oro Viajes" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_oro.resumen_viajes")
+        else:
+            (
+                resultados.dlq
+                | "Contar DLQ" >> beam.combiners.Count.Globally()
+                | "Print DLQ" >> beam.Map(lambda c: print(f"[LOCAL] Registros a DLQ: {c}"))
+            )
+            (
+                capa_plata
+                | "Contar Plata" >> beam.combiners.Count.Globally()
+                | "Print Plata" >> beam.Map(lambda c: print(f"[LOCAL] Registros a Plata (pickup/dropoff): {c}"))
+            )
+            (
+                oro_minuto
+                | "Oro Minuto Global" >> beam.WindowInto(GlobalWindows())
+                | "Contar Oro Minuto" >> beam.combiners.Count.Globally()
+                | "Print Oro Minuto" >> beam.Map(lambda c: print(f"[LOCAL] Filas a Oro Minuto: {c}"))
+            )
+            (
+                oro_viajes
+                | "Oro Viajes Global" >> beam.WindowInto(GlobalWindows())
+                | "Contar Oro Viajes" >> beam.combiners.Count.Globally()
+                | "Print Oro Viajes" >> beam.Map(lambda c: print(f"[LOCAL] Filas a Oro Viajes: {c}"))
+            )
 
 
 if __name__ == "__main__":
