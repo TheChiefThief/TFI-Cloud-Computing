@@ -133,6 +133,8 @@ class EliminarDuplicados(beam.DoFn):
     def process(self, elemento):
         clave_unica, lista_mensajes = elemento
         mensajes = list(lista_mensajes)
+        if not mensajes:
+            return
         if len(mensajes) > 1:
             self.contador_duplicados.inc(len(mensajes) - 1)
         yield mensajes[0]
