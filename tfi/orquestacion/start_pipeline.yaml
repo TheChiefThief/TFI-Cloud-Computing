@@ -1,0 +1,82 @@
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          - region: "us-central1"
+          - topic: "projects/pubsub-public-data/topics/taxirides-realtime"
+          - subscription_name: "taxis-streaming-sub"
+          - subscription_path: ${"projects/" + project_id + "/subscriptions/" + subscription_name}
+          - template_gcs_path: "gs://tfi-cloud-taxis-2026-tfi-taxis/templates/taxis-streaming.json"
+
+    - verificar_job_activo:
+        call: http.get
+        args:
+          url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/jobs"}
+          auth:
+            type: OAuth2
+          query:
+            filter: "ACTIVE"
+        result: jobs_resp
+
+    - revisar_si_ya_corre:
+        for:
+          value: job
+          in: ${default(map.get(jobs_resp.body, "jobs"), [])}
+          steps:
+            - chequear_nombre:
+                switch:
+                  - condition: ${text.match_regex(job.name, "^taxis-streaming")}
+                    return:
+                      estado: "YA_ACTIVO"
+                      job_id: ${job.id}
+                      job_name: ${job.name}
+
+    - crear_suscripcion:
+        try:
+          call: http.put
+          args:
+            url: ${"https://pubsub.googleapis.com/v1/" + subscription_path}
+            auth:
+              type: OAuth2
+            body:
+              topic: ${topic}
+              ackDeadlineSeconds: 60
+        except:
+          as: e
+          steps:
+            - ignorar_si_ya_existe:
+                switch:
+                  - condition: ${e.code == 409}
+                    assign:
+                      - sub_existente: true
+                  - condition: true
+                    raise: ${e}
+
+    - lanzar_dataflow:
+        call: http.post
+        args:
+          url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/flexTemplates:launch"}
+          auth:
+            type: OAuth2
+          body:
+            launchParameter:
+              jobName: ${"taxis-streaming-" + text.substring(sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID"), 0, 8)}
+              containerSpecGcsPath: ${template_gcs_path}
+              parameters:
+                input_mode: "pubsub"
+                subscription: ${subscription_path}
+              environment:
+                tempLocation: "gs://tfi-cloud-taxis-2026-tfi-taxis/temp"
+                stagingLocation: "gs://tfi-cloud-taxis-2026-tfi-taxis/staging"
+                numWorkers: 1
+                maxWorkers: 2
+                machineType: "e2-standard-2"
+                enableStreamingEngine: true
+        result: launch_resp
+
+    - devolver_resultado:
+        return:
+          estado: "INICIADO"
+          job: ${launch_resp.body}

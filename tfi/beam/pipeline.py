@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import apache_beam as beam
 from apache_beam import pvalue
 from apache_beam.metrics import Metrics
-from apache_beam.options.pipeline_options import PipelineOptions
+from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
 from apache_beam.transforms.trigger import AfterCount, AfterWatermark, AccumulationMode
 from apache_beam.transforms.window import FixedWindows, GlobalWindows, Sessions, TimestampedValue
 from apache_beam.utils.windowed_value import PaneInfoTiming
@@ -253,6 +253,8 @@ def escribir_bigquery(tabla):
 def run():
     options = PipelineOptions()
     taxis_opts = options.view_as(TaxisPipelineOptions)
+    if taxis_opts.input_mode == "pubsub":
+        options.view_as(StandardOptions).streaming = True
 
     with beam.Pipeline(options=options) as pipeline:
         # 1. Lectura segun modo (local o Pub/Sub)

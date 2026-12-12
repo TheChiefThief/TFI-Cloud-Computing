@@ -1,0 +1,64 @@
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          - region: "us-central1"
+          - subscription_name: "taxis-streaming-sub"
+          - subscription_path: ${"projects/" + project_id + "/subscriptions/" + subscription_name}
+          - cancelados: []
+
+    - listar_jobs_activos:
+        call: http.get
+        args:
+          url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/jobs"}
+          auth:
+            type: OAuth2
+          query:
+            filter: "ACTIVE"
+        result: jobs_resp
+
+    - cancelar_jobs:
+        for:
+          value: job
+          in: ${default(map.get(jobs_resp.body, "jobs"), [])}
+          steps:
+            - filtrar_nombre:
+                switch:
+                  - condition: ${not text.match_regex(job.name, "^taxis-streaming")}
+                    next: continue
+            - enviar_cancel:
+                call: http.put
+                args:
+                  url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/jobs/" + job.id}
+                  auth:
+                    type: OAuth2
+                  body:
+                    requestedState: "JOB_STATE_CANCELLED"
+            - registrar_cancelado:
+                assign:
+                  - cancelados: ${list.concat(cancelados, job.id)}
+
+    - eliminar_suscripcion:
+        try:
+          call: http.delete
+          args:
+            url: ${"https://pubsub.googleapis.com/v1/" + subscription_path}
+            auth:
+              type: OAuth2
+        except:
+          as: e
+          steps:
+            - ignorar_si_no_existe:
+                switch:
+                  - condition: ${e.code == 404}
+                    assign:
+                      - sub_no_encontrada: true
+                  - condition: true
+                    raise: ${e}
+
+    - devolver_resultado:
+        return:
+          estado: "DETENIDO"
+          jobs_cancelados: ${cancelados}

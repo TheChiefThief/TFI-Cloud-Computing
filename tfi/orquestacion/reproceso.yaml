@@ -1,0 +1,67 @@
+main:
+  params: [args]
+  steps:
+    - validar_parametros:
+        switch:
+          - condition: ${not ("fecha_inicio" in args) or not ("fecha_fin" in args)}
+            raise: "Debes enviar fecha_inicio y fecha_fin en formato ISO-8601 (ej. 2026-12-14T00:00:00Z)"
+
+    - init:
+        assign:
+          - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+
+    - lanzar_reproceso:
+        call: googleapis.bigquery.v2.jobs.insert
+        args:
+          projectId: ${project_id}
+          body:
+            jobReference:
+              location: "US"
+            configuration:
+              query:
+                query: "CALL `tfi-cloud-taxis-2026.taxis_oro.sp_reprocesar_oro`(TIMESTAMP(@fecha_inicio), TIMESTAMP(@fecha_fin));"
+                useLegacySql: false
+                parameterMode: "NAMED"
+                queryParameters:
+                  - name: "fecha_inicio"
+                    parameterType:
+                      type: "STRING"
+                    parameterValue:
+                      value: ${args.fecha_inicio}
+                  - name: "fecha_fin"
+                    parameterType:
+                      type: "STRING"
+                    parameterValue:
+                      value: ${args.fecha_fin}
+        result: job_insert
+
+    - esperar_fin:
+        call: googleapis.bigquery.v2.jobs.get
+        args:
+          projectId: ${project_id}
+          jobId: ${job_insert.jobReference.jobId}
+          location: "US"
+        result: job_status
+
+    - verificar_estado:
+        switch:
+          - condition: ${job_status.status.state == "DONE"}
+            next: verificar_error
+
+    - dormir:
+        call: sys.sleep
+        args:
+          seconds: 5
+        next: esperar_fin
+
+    - verificar_error:
+        switch:
+          - condition: ${"errorResult" in job_status.status}
+            raise: ${job_status.status.errorResult}
+
+    - devolver_resultado:
+        return:
+          estado: "REPROCESADO"
+          fecha_inicio: ${args.fecha_inicio}
+          fecha_fin: ${args.fecha_fin}
+          job_id: ${job_insert.jobReference.jobId}
