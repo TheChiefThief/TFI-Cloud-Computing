@@ -1,0 +1,33 @@
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - project_id: "tfi-cloud-taxis-2026"
+          - region: "us-central1"
+          - job_name: ${"tfi-generador-contingencia-" + string(int(sys.now()))}
+          - topic_name: ${"projects/" + project_id + "/topics/taxirides-contingencia"}
+          - schema_gcs: "gs://tfi-cloud-taxis-2026-tfi-taxis/templates/taxi_schema.json"
+    - lanzar_generador_dataflow:
+        call: googleapis.dataflow.v1b3.projects.locations.flexTemplates.launch
+        args:
+          projectId: ${project_id}
+          location: ${region}
+          body:
+            launchParameter:
+              jobName: ${job_name}
+              containerSpecGcsPath: "gs://dataflow-templates-us-central1/latest/flex/Streaming_Data_Generator"
+              environment:
+                machineType: "e2-medium"
+                numWorkers: 1
+                maxWorkers: 1
+              parameters:
+                schemaLocation: ${schema_gcs}
+                topic: ${topic_name}
+                qps: "5"
+        result: dataflow_resp
+    - finalizar:
+        return:
+          estado: "Generador de contingencia iniciado"
+          job_id: ${dataflow_resp.job.id}
+          topico_destino: ${topic_name}
