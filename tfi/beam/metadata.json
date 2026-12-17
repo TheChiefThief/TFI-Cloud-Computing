@@ -13,6 +13,12 @@
       "label": "Suscripcion de Pub/Sub",
       "helpText": "Ruta completa: projects/PROYECTO/subscriptions/NOMBRE",
       "isOptional": false
+    },
+    {
+      "name": "project_id",
+      "label": "Proyecto GCP",
+      "helpText": "ID del proyecto destino en BigQuery (por defecto tfi-cloud-taxis-2026).",
+      "isOptional": true
     }
   ]
 }

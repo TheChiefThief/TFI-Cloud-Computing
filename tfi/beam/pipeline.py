@@ -4,12 +4,23 @@ from datetime import datetime, timezone
 import apache_beam as beam
 from apache_beam import pvalue
 from apache_beam.metrics import Metrics
-from apache_beam.options.pipeline_options import PipelineOptions, StandardOptions
-from apache_beam.transforms.trigger import AfterCount, AfterWatermark, AccumulationMode
+from apache_beam.options.pipeline_options import PipelineOptions, SetupOptions, StandardOptions
+from apache_beam.transforms.trigger import AfterAny, AfterCount, AfterProcessingTime, AfterWatermark, AccumulationMode
 from apache_beam.transforms.window import FixedWindows, GlobalWindows, Sessions, TimestampedValue
 from apache_beam.utils.windowed_value import PaneInfoTiming
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+def _parse_utc_timestamp(ts_raw):
+    """Convierte un timestamp ISO-8601 (con o sin Z/zona) a datetime UTC."""
+    ts_str = str(ts_raw).strip()
+    if ts_str.endswith("Z"):
+        ts_str = ts_str[:-1] + "+00:00"
+    dt = datetime.fromisoformat(ts_str)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 class TaxisPipelineOptions(PipelineOptions):
@@ -33,6 +44,11 @@ class TaxisPipelineOptions(PipelineOptions):
             default="",
             help="Suscripcion de Pub/Sub (projects/PROYECTO/subscriptions/NOMBRE).",
         )
+        parser.add_argument(
+            "--project_id",
+            default="tfi-cloud-taxis-2026",
+            help="ID del proyecto GCP destino en BigQuery.",
+        )
 
 
 class ValidarYParsearMensaje(beam.DoFn):
@@ -44,13 +60,16 @@ class ValidarYParsearMensaje(beam.DoFn):
         self.contador_validos = Metrics.counter("pipeline_taxis", "mensajes_validos")
         self.contador_invalidos = Metrics.counter("pipeline_taxis", "mensajes_invalidos")
 
-    def _crear_error(self, raw_payload, motivo):
+    def _crear_error(self, raw_payload, motivo, ride_id=None):
         self.contador_invalidos.inc()
-        logging.warning(json.dumps({
+        log_data = {
             "severity": "WARNING",
             "evento": "MENSAJE_RECHAZADO_DLQ",
             "motivo_rechazo": motivo,
-        }))
+        }
+        if ride_id is not None:
+            log_data["ride_id"] = str(ride_id)
+        logging.warning(json.dumps(log_data))
         registro_error = {
             "raw_payload": str(raw_payload),
             "motivo_rechazo": motivo,
@@ -68,6 +87,7 @@ class ValidarYParsearMensaje(beam.DoFn):
             yield self._crear_error(linea, "JSON_INVALIDO")
             return
 
+        ride_id = dato.get("ride_id")
         campos_obligatorios = [
             "ride_id",
             "timestamp",
@@ -80,7 +100,7 @@ class ValidarYParsearMensaje(beam.DoFn):
         ]
         for campo in campos_obligatorios:
             if campo not in dato or dato[campo] is None:
-                yield self._crear_error(linea, f"CAMPO_FALTANTE_{campo.upper()}")
+                yield self._crear_error(linea, f"CAMPO_FALTANTE_{campo.upper()}", ride_id=ride_id)
                 return
 
         try:
@@ -90,26 +110,26 @@ class ValidarYParsearMensaje(beam.DoFn):
             incremento = float(dato["meter_increment"])
             pasajeros = int(dato["passenger_count"])
             status = str(dato["ride_status"])
-            dt_evento = datetime.fromisoformat(str(dato["timestamp"]))
+            dt_evento = _parse_utc_timestamp(dato["timestamp"])
             dato["_unix_ts"] = dt_evento.timestamp()
         except (ValueError, TypeError):
-            yield self._crear_error(linea, "TIPO_DATO_O_FECHA_INVALIDA")
+            yield self._crear_error(linea, "TIPO_DATO_O_FECHA_INVALIDA", ride_id=ride_id)
             return
 
         if not (40.4 <= lat <= 41.0 and -74.3 <= lon <= -73.6):
-            yield self._crear_error(linea, "COORDENADAS_FUERA_NYC")
+            yield self._crear_error(linea, "COORDENADAS_FUERA_NYC", ride_id=ride_id)
             return
 
-        if tarifa < 0 or incremento < 0:
-            yield self._crear_error(linea, "TARIFA_NEGATIVA")
+        if not (tarifa >= 0 and incremento >= 0):
+            yield self._crear_error(linea, "TARIFA_NEGATIVA", ride_id=ride_id)
             return
 
-        if pasajeros <= 0:
-            yield self._crear_error(linea, "PASAJEROS_INVALIDOS")
+        if not (1 <= pasajeros <= 8):
+            yield self._crear_error(linea, "PASAJEROS_INVALIDOS", ride_id=ride_id)
             return
 
         if status not in ("pickup", "enroute", "dropoff"):
-            yield self._crear_error(linea, "STATUS_DESCONOCIDO")
+            yield self._crear_error(linea, "STATUS_DESCONOCIDO", ride_id=ride_id)
             return
 
         self.contador_validos.inc()
@@ -124,20 +144,57 @@ class AsignarEventTime(beam.DoFn):
         yield TimestampedValue(dato, unix_ts)
 
 
-class EliminarDuplicados(beam.DoFn):
-    """Elimina mensajes repetidos dentro de la ventana."""
+class CombinadorDeduplicacion(beam.CombineFn):
+    """Retiene solo el primer mensaje por clave unica y cuenta duplicados sin bufferizar listas."""
+
+    def create_accumulator(self):
+        return None
+
+    def add_input(self, acc, dato):
+        if acc is None:
+            return (dato, 1)
+        return (acc[0], acc[1] + 1)
+
+    def merge_accumulators(self, acumuladores):
+        primer_dato = None
+        total = 0
+        for acc in acumuladores:
+            if acc is None:
+                continue
+            if primer_dato is None:
+                primer_dato = acc[0]
+            total += acc[1]
+        if primer_dato is None:
+            return None
+        return (primer_dato, total)
+
+    def extract_output(self, acc):
+        return acc
+
+
+class EmitirUnicoYMetricas(beam.DoFn):
+    """Emite el mensaje unico y actualiza contadores de duplicados y datos tardios."""
 
     def __init__(self):
         self.contador_duplicados = Metrics.counter("pipeline_taxis", "mensajes_duplicados")
+        self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
 
-    def process(self, elemento):
-        clave_unica, lista_mensajes = elemento
-        mensajes = list(lista_mensajes)
-        if not mensajes:
+    def process(self, elemento, pane_info=beam.DoFn.PaneInfoParam):
+        _, resultado = elemento
+        if resultado is None:
             return
-        if len(mensajes) > 1:
-            self.contador_duplicados.inc(len(mensajes) - 1)
-        yield mensajes[0]
+        primer_dato, total = resultado
+        if total > 1:
+            self.contador_duplicados.inc(total - 1)
+        if pane_info.timing == PaneInfoTiming.LATE:
+            self.contador_tardios.inc()
+            logging.warning(json.dumps({
+                "severity": "WARNING",
+                "evento": "MENSAJE_TARDIO_RECIBIDO",
+                "ride_id": str(primer_dato["ride_id"]),
+                "event_timestamp": str(primer_dato["timestamp"]),
+            }))
+        yield primer_dato
 
 
 def formatear_capa_plata(dato):
@@ -145,7 +202,7 @@ def formatear_capa_plata(dato):
     return {
         "ride_id": str(dato["ride_id"]),
         "ride_status": str(dato["ride_status"]),
-        "event_timestamp": datetime.fromisoformat(str(dato["timestamp"])).astimezone(timezone.utc).isoformat(),
+        "event_timestamp": _parse_utc_timestamp(dato["timestamp"]).isoformat(),
         "latitude": float(dato["latitude"]),
         "longitude": float(dato["longitude"]),
         "meter_reading": float(dato["meter_reading"]),
@@ -181,14 +238,10 @@ class CombinadorMetricasMinuto(beam.CombineFn):
 
 
 class FormatearMetricasMinuto(beam.DoFn):
-    """Agrega limites de ventana y registra metricas si el disparo fue por dato tardio."""
-
-    def __init__(self):
-        self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
+    """Agrega limites de ventana y emite log estructurado si el disparo fue por dato tardio."""
 
     def process(self, metricas, window=beam.DoFn.WindowParam, pane_info=beam.DoFn.PaneInfoParam):
         if pane_info.timing == PaneInfoTiming.LATE:
-            self.contador_tardios.inc()
             logging.warning(json.dumps({
                 "severity": "WARNING",
                 "evento": "VENTANA_MINUTO_ACTUALIZADA_POR_DATO_TARDIO",
@@ -206,37 +259,77 @@ class FormatearMetricasMinuto(beam.DoFn):
         }
 
 
-class ConsolidarResumenViaje(beam.DoFn):
-    """Consolida todos los puntos de una sesion de viaje en un unico resumen."""
+class CombinadorResumenViaje(beam.CombineFn):
+    """Combina eventos de una sesion por ride_id en estado O(1) sin retener mensajes crudos."""
+
+    def create_accumulator(self):
+        return None
+
+    def add_input(self, acc, dato):
+        ts = _parse_utc_timestamp(dato["timestamp"]).timestamp()
+        lat = float(dato["latitude"])
+        lon = float(dato["longitude"])
+        tarifa = float(dato["meter_reading"])
+        pax = int(dato["passenger_count"])
+
+        if acc is None:
+            return [ts, lat, lon, ts, lat, lon, tarifa, pax]
+
+        if ts < acc[0]:
+            acc[0], acc[1], acc[2] = ts, lat, lon
+        if ts >= acc[3]:
+            acc[3], acc[4], acc[5] = ts, lat, lon
+        if tarifa > acc[6]:
+            acc[6] = tarifa
+        if pax > acc[7]:
+            acc[7] = pax
+        return acc
+
+    def merge_accumulators(self, acumuladores):
+        merged = None
+        for acc in acumuladores:
+            if acc is None:
+                continue
+            if merged is None:
+                merged = list(acc)
+                continue
+            if acc[0] < merged[0]:
+                merged[0], merged[1], merged[2] = acc[0], acc[1], acc[2]
+            if acc[3] >= merged[3]:
+                merged[3], merged[4], merged[5] = acc[3], acc[4], acc[5]
+            if acc[6] > merged[6]:
+                merged[6] = acc[6]
+            if acc[7] > merged[7]:
+                merged[7] = acc[7]
+        return merged
+
+    def extract_output(self, acc):
+        return acc
+
+
+class FormatearResumenViaje(beam.DoFn):
+    """Convierte el acumulador compacto de sesion al esquema de taxis_oro.resumen_viajes."""
 
     def process(self, elemento):
-        ride_id, mensajes_iter = elemento
-        mensajes = sorted(
-            list(mensajes_iter),
-            key=lambda m: datetime.fromisoformat(str(m["timestamp"])).timestamp(),
-        )
-
-        primero = mensajes[0]
-        ultimo = mensajes[-1]
-
-        dt_inicio = datetime.fromisoformat(str(primero["timestamp"])).astimezone(timezone.utc)
-        dt_fin = datetime.fromisoformat(str(ultimo["timestamp"])).astimezone(timezone.utc)
-        duracion = max(0.0, (dt_fin - dt_inicio).total_seconds())
-
-        tarifa_final = max(float(m["meter_reading"]) for m in mensajes)
-        pasajeros = max(int(m["passenger_count"]) for m in mensajes)
+        ride_id, acc = elemento
+        if acc is None:
+            return
+        min_ts, lat_o, lon_o, max_ts, lat_d, lon_d, max_tarifa, max_pax = acc
+        dt_inicio = datetime.fromtimestamp(min_ts, tz=timezone.utc)
+        dt_fin = datetime.fromtimestamp(max_ts, tz=timezone.utc)
+        duracion = max(0.0, max_ts - min_ts)
 
         yield {
             "ride_id": str(ride_id),
             "inicio_viaje": dt_inicio.isoformat(),
             "fin_viaje": dt_fin.isoformat(),
             "duracion_segundos": round(duracion, 2),
-            "tarifa_final": round(tarifa_final, 2),
-            "lat_origen": float(primero["latitude"]),
-            "lon_origen": float(primero["longitude"]),
-            "lat_destino": float(ultimo["latitude"]),
-            "lon_destino": float(ultimo["longitude"]),
-            "pasajeros": pasajeros,
+            "tarifa_final": round(max_tarifa, 2),
+            "lat_origen": lat_o,
+            "lon_origen": lon_o,
+            "lat_destino": lat_d,
+            "lon_destino": lon_d,
+            "pasajeros": max_pax,
         }
 
 
@@ -252,9 +345,12 @@ def escribir_bigquery(tabla):
 
 def run():
     options = PipelineOptions()
+    options.view_as(SetupOptions).save_main_session = True
     taxis_opts = options.view_as(TaxisPipelineOptions)
     if taxis_opts.input_mode == "pubsub":
         options.view_as(StandardOptions).streaming = True
+
+    project = taxis_opts.project_id
 
     with beam.Pipeline(options=options) as pipeline:
         # 1. Lectura segun modo (local o Pub/Sub)
@@ -280,12 +376,12 @@ def run():
             )
         )
 
-        # 3. Event Time y Deduplicacion (con tolerancia de 120s para datos tardios)
+        # 3. Event Time y Deduplicacion liviana con CombinePerKey (ventana 30s + 120s lateness)
         limpios = (
             resultados.validos
             | "Asignar Event Time" >> beam.ParDo(AsignarEventTime())
             | "Ventana deduplicar" >> beam.WindowInto(
-                FixedWindows(60),
+                FixedWindows(30),
                 trigger=AfterWatermark(late=AfterCount(1)),
                 accumulation_mode=AccumulationMode.DISCARDING,
                 allowed_lateness=120,
@@ -293,8 +389,8 @@ def run():
             | "Crear clave unica" >> beam.Map(
                 lambda d: ((d["ride_id"], d.get("point_idx"), d["timestamp"]), d)
             )
-            | "Agrupar por clave" >> beam.GroupByKey()
-            | "Quedarse con unico" >> beam.ParDo(EliminarDuplicados())
+            | "Deduplicar por clave" >> beam.CombinePerKey(CombinadorDeduplicacion())
+            | "Emitir unico" >> beam.ParDo(EmitirUnicoYMetricas())
         )
 
         # 4. Rama Plata (solo inicio y fin de viaje)
@@ -305,39 +401,39 @@ def run():
             | "Plata: Formatear esquema" >> beam.Map(formatear_capa_plata)
         )
 
-        # 5. Rama Oro 1 (ventanas fijas de 1 minuto con allowed_lateness=120s)
+        # 5. Rama Oro 1 (ventanas fijas de 1 minuto con fanout y allowed_lateness=120s)
         oro_minuto = (
             limpios
             | "Oro Minuto: Ventana 60s" >> beam.WindowInto(
                 FixedWindows(60),
-                trigger=AfterWatermark(late=AfterCount(1)),
+                trigger=AfterWatermark(late=AfterAny(AfterCount(50), AfterProcessingTime(15))),
                 accumulation_mode=AccumulationMode.ACCUMULATING,
                 allowed_lateness=120,
             )
-            | "Oro Minuto: Agregar" >> beam.CombineGlobally(CombinadorMetricasMinuto()).without_defaults()
+            | "Oro Minuto: Agregar" >> beam.CombineGlobally(CombinadorMetricasMinuto()).without_defaults().with_fanout(4)
             | "Oro Minuto: Formatear" >> beam.ParDo(FormatearMetricasMinuto())
         )
 
-        # 6. Rama Oro 2 (ventanas de sesion de 5 minutos por ride_id)
+        # 6. Rama Oro 2 (ventanas de sesion de 5 minutos por ride_id con estado O(1))
         oro_viajes = (
             limpios
             | "Oro Viajes: Sesion 300s" >> beam.WindowInto(
                 Sessions(300),
-                trigger=AfterWatermark(late=AfterCount(1)),
+                trigger=AfterWatermark(late=AfterAny(AfterCount(20), AfterProcessingTime(30))),
                 accumulation_mode=AccumulationMode.ACCUMULATING,
                 allowed_lateness=120,
             )
             | "Oro Viajes: Clave ride_id" >> beam.Map(lambda d: (d["ride_id"], d))
-            | "Oro Viajes: Agrupar" >> beam.GroupByKey()
-            | "Oro Viajes: Consolidar" >> beam.ParDo(ConsolidarResumenViaje())
+            | "Oro Viajes: Combinar sesion" >> beam.CombinePerKey(CombinadorResumenViaje())
+            | "Oro Viajes: Formatear" >> beam.ParDo(FormatearResumenViaje())
         )
 
         # 7. Destino de salida segun modo
         if taxis_opts.input_mode == "pubsub":
-            resultados.dlq | "BQ: Escribir DLQ" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_errores.dlq_mensajes")
-            capa_plata | "BQ: Escribir Plata" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_plata.eventos_viaje")
-            oro_minuto | "BQ: Escribir Oro Minuto" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_oro.metricas_minuto")
-            oro_viajes | "BQ: Escribir Oro Viajes" >> escribir_bigquery("tfi-cloud-taxis-2026:taxis_oro.resumen_viajes")
+            resultados.dlq | "BQ: Escribir DLQ" >> escribir_bigquery(f"{project}:taxis_errores.dlq_mensajes")
+            capa_plata | "BQ: Escribir Plata" >> escribir_bigquery(f"{project}:taxis_plata.eventos_viaje")
+            oro_minuto | "BQ: Escribir Oro Minuto" >> escribir_bigquery(f"{project}:taxis_oro.metricas_minuto")
+            oro_viajes | "BQ: Escribir Oro Viajes" >> escribir_bigquery(f"{project}:taxis_oro.resumen_viajes")
         else:
             (
                 resultados.dlq
