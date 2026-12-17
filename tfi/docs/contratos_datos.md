@@ -1,17 +1,22 @@
 # Contratos de Datos - Pipeline Streaming Taxis NYC (TFI)
 
-Este documento define la estructura oficial de *datasets*, tablas, columnas y tipos de datos en **BigQuery** (región `us-central1`). Ningún integrante debe modificar estos nombres sin avisar al resto del equipo, ya que conectan **Dataflow (Apache Beam)**, **SQL Batch**, **Observabilidad** y **Looker Studio**.
+Este documento define la estructura oficial de almacenamiento por capas en **Cloud Storage (Bronce)** y **BigQuery** (región `US`, cómputo en `us-central1`). Ningún integrante debe modificar estos nombres sin avisar al resto del equipo, ya que conectan **Dataflow (Apache Beam)**, **SQL Batch**, **Observabilidad** y **Looker Studio**.
 
 ---
 
-## 1. Resumen de Datasets y Tablas
+## 1. Resumen de Capas, Datasets y Tablas
 
-| Capa | Dataset BigQuery | Nombre de Tabla | Partición | Descripción |
+| Capa | Almacenamiento / Dataset | Nombre de Objeto / Tabla | Partición | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
-| **Errores (DLQ)** | `taxis_errores` | `dlq_mensajes` | Sin partición | Mensajes corruptos, malformados o fuera de rango. |
+| **Bronce (Raw)** | `gs://tfi-cloud-taxis-2026-tfi-taxis/bronce/` | Objetos JSONL comprimidos/muestra | Prefijo fecha / ventana | Eventos crudos JSON sin transformar para caracterización, auditoría y respaldo inicial. |
+| **Errores (DLQ)** | `taxis_errores` | `dlq_mensajes` | Sin partición | Mensajes corruptos, malformados o fuera de rango rechazados por Dataflow. |
 | **Plata (Silver)** | `taxis_plata` | `eventos_viaje` | `DATE(event_timestamp)` | Eventos limpios y deduplicados filtrados solo a `pickup` y `dropoff`. |
 | **Oro (Gold) - Tiempo** | `taxis_oro` | `metricas_minuto` | `DATE(window_start)` | Agregaciones operativas en ventanas fijas (*Fixed Windows*) de 1 minuto. |
 | **Oro (Gold) - Viaje** | `taxis_oro` | `resumen_viajes` | `DATE(inicio_viaje)` | Consolidación por `ride_id` usando ventanas de sesión (*Session Windows*). |
+| **Oro (Gold) - Batch** | `taxis_oro` | `viajes_enriquecidos` | `DATE(inicio_viaje)` | Viajes deduplicados y enriquecidos geoespacialmente con zonas y barrios NYC. |
+| **Oro (Gold) - Hora** | `taxis_oro` | `metricas_hora` | `DATE(hora)` | Agregaciones horarias para evolución temporal y comparación de demanda. |
+| **Oro (Gold) - Calidad** | `taxis_oro` | `auditoria_calidad` | Sin partición | Resultados de los controles automáticos de calidad ejecutados por hora. |
+| **Oro (Gold) - SP Check** | `taxis_oro` | `calidad_resultados` | Sin partición | Verificación ejecutada al final de `sp_enriquecer_oro()`. |
 
 ---
 
@@ -53,7 +58,7 @@ Tabla de series temporales alimentada por ventanas fijas de **60 segundos** sobr
 | `window_end` | `TIMESTAMP` | NO | Fin de la ventana fija de 1 minuto (UTC). |
 | `viajes_en_curso` | `INT64` | NO | Cantidad de `ride_id` distintos activos en esa ventana. |
 | `total_pasajeros` | `INT64` | NO | Suma de pasajeros activos en la ventana. |
-| `ingresos_estimados` | `FLOAT64` | NO | Suma de `meter_reading` de eventos `dropoff` cerrados en ese minuto. |
+| `ingresos_estimados` | `FLOAT64` | NO | Suma de `meter_increment` de los eventos válidos procesados en esa ventana de 1 minuto. |
 | `ultima_actualizacion` | `TIMESTAMP` | NO | Timestamp UTC en que se emitió el disparo (*trigger*) de la ventana. |
 
 ---
@@ -76,9 +81,16 @@ Tabla consolidada a nivel de viaje individual mediante ventanas de sesión agrup
 
 ---
 
+### 2.5. Tablas Batch y Auditoría en `taxis_oro`
+* **`viajes_enriquecidos`:** Consolida `resumen_viajes` mediante `MERGE` por `ride_id`, agregando `zona_origen`, `barrio_origen`, `zona_destino`, `barrio_destino` (`STRING`) mediante `ST_CONTAINS` sobre `bigquery-public-data.new_york_taxi_trips.taxi_zone_geom`, más `fecha_procesamiento` (`TIMESTAMP`).
+* **`metricas_hora`:** Agregación por `hora` (`TIMESTAMP`, particionada por `DATE(hora)`) con `total_viajes` (`INT64`), `total_pasajeros` (`INT64`), `ingresos_totales` (`FLOAT64`), `duracion_promedio_seg` (`FLOAT64`), `tarifa_promedio` (`FLOAT64`) y `ultima_actualizacion` (`TIMESTAMP`).
+* **`auditoria_calidad`:** Historial de los controles automáticos de calidad (`fecha_ejecucion`, `regla`, `capa_evaluada`, `registros_anomalia`, `estado`, `detalle`).
+
+---
+
 ## 3. Reglas de Validación Acordadas (Dataflow)
 Todo mensaje entrante desde `projects/pubsub-public-data/topics/taxirides-realtime` debe cumplir estas reglas para pasar a Plata/Oro; caso contrario se deriva a `taxis_errores.dlq_mensajes`:
-1. **Estructura JSON:** Parseable y con presencia obligatoria de `ride_id`, `ride_status`, `timestamp`, `latitude`, `longitude`, `meter_reading` y `passenger_count`.
+1. **Estructura JSON:** Parseable como objeto JSON con presencia obligatoria de `ride_id`, `ride_status`, `timestamp`, `latitude`, `longitude`, `meter_reading`, `meter_increment` y `passenger_count`.
 2. **Estado válido:** `ride_status` debe pertenecer a `{'pickup', 'enroute', 'dropoff'}`.
 3. **Coordenadas geográficas:** `40.4 <= latitude <= 41.0` y `-74.3 <= longitude <= -73.6`.
-4. **Valores numéricos:** `meter_reading >= 0` y `1 <= passenger_count <= 8`.
+4. **Valores numéricos:** `meter_reading >= 0`, `meter_increment >= 0` y `1 <= passenger_count <= 8`.

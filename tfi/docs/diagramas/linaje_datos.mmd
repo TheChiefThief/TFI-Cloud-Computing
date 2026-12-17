@@ -1,0 +1,38 @@
+flowchart TD
+    T["Pub/Sub Público: taxirides-realtime<br/>(JSON Streaming)"] --> S["Suscripción: taxis-streaming-sub"]
+    T -.->|"Muestreo 10 min / Respaldo"| BR["GCS Bronce: gs://.../bronce/"]
+    S --> B["Dataflow Flex Template: taxis-streaming<br/>(Apache Beam Python)"]
+
+    B -->|"Eventos inválidos"| E["BigQuery: taxis_errores.dlq_mensajes"]
+    B -->|"pickup y dropoff"| P["BigQuery: taxis_plata.eventos_viaje"]
+    B -->|"Ventanas fijas 60s"| OM["BigQuery: taxis_oro.metricas_minuto"]
+    B -->|"Ventanas sesión 300s"| OV["BigQuery: taxis_oro.resumen_viajes"]
+
+    OV -->|"MERGE por ride_id"| SP1["SP: sp_enriquecer_oro()"]
+    P -->|"Reproceso por rango horario"| SP2["SP: sp_reprocesar_oro()"]
+    GEO["BigQuery Público: taxi_zone_geom"] -->|"ST_CONTAINS"| SP1
+    GEO -->|"ST_CONTAINS"| SP2
+
+    SP1 --> OVE["BigQuery: taxis_oro.viajes_enriquecidos"]
+    SP2 --> OVE
+    SP1 --> OMH["BigQuery: taxis_oro.metricas_hora"]
+    SP2 --> OMH
+
+    P --> QC["Scheduled Query: 5 Controles Calidad"]
+    OV --> QC
+    OM --> QC
+    QC --> AC["BigQuery: taxis_oro.auditoria_calidad"]
+
+    OM --> V1["Vista: vw_looker_ultimo_minuto / metricas_minuto"]
+    OVE --> V2["Vista: vw_looker_viajes"]
+    OMH --> V3["Vista: vw_looker_metricas_hora"]
+    E --> V4["Vista: vw_looker_dlq_resumen"]
+    AC --> V5["Vista: vw_looker_calidad_auditoria"]
+    BE["BigQuery: billing_export"] --> V6["Vista: vw_looker_costos_hora"]
+
+    V1 --> LS["Looker Studio: Tablero Principal"]
+    V2 --> LS
+    V3 --> LS
+    V4 --> LS
+    V5 --> LS
+    V6 --> LS

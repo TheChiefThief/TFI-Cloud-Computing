@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740">
+  <defs>
+    <style>
+      .title { font: 700 20px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 12px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .node-title { font: 700 12px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .node-sub { font: 400 11px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .edge-lbl { font: 600 10px 'Segoe UI', Arial, sans-serif; fill: #1e293b; }
+      .edge { stroke: #475569; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .edge-dash { stroke: #64748b; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#arrow-dash); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="740" fill="#f8fafc"/>
+  <text x="24" y="34" class="title">Linaje de Datos End-to-End - TFI Cloud Computing</text>
+  <text x="24" y="54" class="subtitle">Proyecto tfi-cloud-taxis-2026 | Region us-central1 / BigQuery US</text>
+
+  <rect x="500" y="80" width="280" height="56" rx="10" ry="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <text x="640.0" y="102" text-anchor="middle" class="node-title">Pub/Sub: taxirides-realtime</text>
+  <text x="640.0" y="118" text-anchor="middle" class="node-sub">Origen JSON streaming</text>
+  <rect x="160" y="170" width="250" height="56" rx="10" ry="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.8"/>
+  <text x="285.0" y="192" text-anchor="middle" class="node-title">GCS Bronce</text>
+  <text x="285.0" y="208" text-anchor="middle" class="node-sub">gs://.../bronce/muestra_10min*</text>
+  <rect x="515" y="170" width="250" height="56" rx="10" ry="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <text x="640.0" y="192" text-anchor="middle" class="node-title">Suscripcion: taxis-streaming-sub</text>
+  <text x="640.0" y="208" text-anchor="middle" class="node-sub">Pull temporal por ventana</text>
+  <rect x="485" y="260" width="310" height="62" rx="10" ry="10" fill="#fefce8" stroke="#ca8a04" stroke-width="1.8"/>
+  <text x="640.0" y="282" text-anchor="middle" class="node-title">Dataflow: taxis-streaming</text>
+  <text x="640.0" y="298" text-anchor="middle" class="node-sub">Validacion, Dedup, Event Time, Ventanas</text>
+  <rect x="60" y="370" width="240" height="58" rx="10" ry="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+  <text x="180.0" y="392" text-anchor="middle" class="node-title">taxis_errores.dlq_mensajes</text>
+  <text x="180.0" y="408" text-anchor="middle" class="node-sub">Eventos rechazados</text>
+  <rect x="340" y="370" width="240" height="58" rx="10" ry="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+  <text x="460.0" y="392" text-anchor="middle" class="node-title">taxis_plata.eventos_viaje</text>
+  <text x="460.0" y="408" text-anchor="middle" class="node-sub">Solo pickup y dropoff</text>
+  <rect x="620" y="370" width="250" height="58" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="745.0" y="392" text-anchor="middle" class="node-title">taxis_oro.metricas_minuto</text>
+  <text x="745.0" y="408" text-anchor="middle" class="node-sub">Agregado fijo 60s</text>
+  <rect x="910" y="370" width="260" height="58" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="1040.0" y="392" text-anchor="middle" class="node-title">taxis_oro.resumen_viajes</text>
+  <text x="1040.0" y="408" text-anchor="middle" class="node-sub">Sesion 300s por ride_id</text>
+  <rect x="560" y="470" width="270" height="62" rx="10" ry="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <text x="695.0" y="492" text-anchor="middle" class="node-title">SP: sp_enriquecer_oro() / reproceso</text>
+  <text x="695.0" y="508" text-anchor="middle" class="node-sub">Cruce ST_CONTAINS (taxi_zone_geom)</text>
+  <rect x="220" y="470" width="280" height="62" rx="10" ry="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <text x="360.0" y="492" text-anchor="middle" class="node-title">Scheduled Query: 5 Controles</text>
+  <text x="360.0" y="508" text-anchor="middle" class="node-sub">taxis_oro.auditoria_calidad</text>
+  <rect x="900" y="470" width="270" height="62" rx="10" ry="10" fill="#ecfeff" stroke="#0e7490" stroke-width="1.8"/>
+  <text x="1035.0" y="492" text-anchor="middle" class="node-title">BigQuery: billing_export</text>
+  <text x="1035.0" y="508" text-anchor="middle" class="node-sub">Costo real por servicio/hora</text>
+  <rect x="560" y="570" width="300" height="58" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="710.0" y="592" text-anchor="middle" class="node-title">Oro Batch: viajes_enriquecidos</text>
+  <text x="710.0" y="608" text-anchor="middle" class="node-sub">y metricas_hora</text>
+  <rect x="420" y="660" width="440" height="58" rx="10" ry="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+  <text x="640.0" y="682" text-anchor="middle" class="node-title">Looker Studio (Tablero Final)</text>
+  <text x="640.0" y="698" text-anchor="middle" class="node-sub">Vistas vw_looker_* (Viajes, Minuto, Hora, DLQ, Calidad, Costo)</text>
+  <path d="M 580 136 L 330 170" class="edge"/>
+  <path d="M 640 136 L 640 170" class="edge"/>
+  <path d="M 640 226 L 640 260" class="edge"/>
+  <path d="M 540 322 L 180 370" class="edge"/>
+  <path d="M 590 322 L 460 370" class="edge"/>
+  <path d="M 680 322 L 745 370" class="edge"/>
+  <path d="M 735 322 L 1040 370" class="edge"/>
+  <path d="M 460 428 L 360 470" class="edge"/>
+  <path d="M 745 428 L 420 470" class="edge"/>
+  <path d="M 1040 428 L 760 470" class="edge"/>
+  <path d="M 480 428 L 630 470" class="edge-dash"/>
+  <path d="M 700 532 L 700 570" class="edge"/>
+  <path d="M 180 428 L 500 660" class="edge"/>
+  <path d="M 360 532 L 560 660" class="edge"/>
+  <path d="M 745 428 L 630 660" class="edge"/>
+  <path d="M 710 628 L 680 660" class="edge"/>
+  <path d="M 1035 532 L 790 660" class="edge"/>
+  </svg>

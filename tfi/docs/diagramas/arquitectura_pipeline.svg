@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="760" viewBox="0 0 1420 760">
+  <defs>
+    <style>
+      .title { font: 700 20px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 12px 'Segoe UI', Arial, sans-serif; fill: #475569; }
+      .node-title { font: 700 12px 'Segoe UI', Arial, sans-serif; fill: #0f172a; }
+      .node-sub { font: 400 11px 'Segoe UI', Arial, sans-serif; fill: #334155; }
+      .edge-lbl { font: 600 10px 'Segoe UI', Arial, sans-serif; fill: #1e293b; }
+      .edge { stroke: #475569; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+      .edge-dash { stroke: #64748b; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; marker-end: url(#arrow-dash); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="1420" height="760" fill="#f8fafc"/>
+  <text x="24" y="34" class="title">Arquitectura End-to-End - Pipeline Streaming NYC Taxi Rides</text>
+  <text x="24" y="54" class="subtitle">Proyecto tfi-cloud-taxis-2026 | Region us-central1 / BigQuery US</text>
+
+  <rect x="30" y="260" width="210" height="86" rx="10" ry="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <text x="135.0" y="282" text-anchor="middle" class="node-title">Pub/Sub Publico</text>
+  <text x="135.0" y="298" text-anchor="middle" class="node-sub">taxirides-realtime</text>
+  <text x="135.0" y="314" text-anchor="middle" class="node-sub">JSON UTF-8 (~750-2500 msg/s)</text>
+  <rect x="280" y="260" width="200" height="86" rx="10" ry="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8"/>
+  <text x="380.0" y="282" text-anchor="middle" class="node-title">Suscripcion Efimera</text>
+  <text x="380.0" y="298" text-anchor="middle" class="node-sub">taxis-streaming-sub</text>
+  <text x="380.0" y="314" text-anchor="middle" class="node-sub">Pull Streaming</text>
+  <rect x="530" y="230" width="240" height="146" rx="10" ry="10" fill="#fefce8" stroke="#ca8a04" stroke-width="1.8"/>
+  <text x="650.0" y="252" text-anchor="middle" class="node-title">Dataflow / Apache Beam</text>
+  <text x="650.0" y="268" text-anchor="middle" class="node-sub">Validacion + DLQ + Dedup</text>
+  <text x="650.0" y="284" text-anchor="middle" class="node-sub">Event Time + Watermarks</text>
+  <text x="650.0" y="300" text-anchor="middle" class="node-sub">FixedWindows(60s) + Sessions(300s)</text>
+  <text x="650.0" y="316" text-anchor="middle" class="node-sub">Allowed Lateness: 120s</text>
+  <rect x="840" y="80" width="230" height="68" rx="10" ry="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.8"/>
+  <text x="955.0" y="102" text-anchor="middle" class="node-title">Cloud Storage (Bronce)</text>
+  <text x="955.0" y="118" text-anchor="middle" class="node-sub">gs://.../bronce/</text>
+  <text x="955.0" y="134" text-anchor="middle" class="node-sub">JSONL muestreo / respaldo</text>
+  <rect x="840" y="170" width="230" height="68" rx="10" ry="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+  <text x="955.0" y="192" text-anchor="middle" class="node-title">BigQuery (Errores / DLQ)</text>
+  <text x="955.0" y="208" text-anchor="middle" class="node-sub">taxis_errores.dlq_mensajes</text>
+  <text x="955.0" y="224" text-anchor="middle" class="node-sub">Payload crudo + motivo</text>
+  <rect x="840" y="260" width="230" height="68" rx="10" ry="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+  <text x="955.0" y="282" text-anchor="middle" class="node-title">BigQuery (Plata)</text>
+  <text x="955.0" y="298" text-anchor="middle" class="node-sub">taxis_plata.eventos_viaje</text>
+  <text x="955.0" y="314" text-anchor="middle" class="node-sub">Solo pickup y dropoff (-99%)</text>
+  <rect x="840" y="350" width="230" height="68" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="955.0" y="372" text-anchor="middle" class="node-title">BigQuery (Oro Streaming)</text>
+  <text x="955.0" y="388" text-anchor="middle" class="node-sub">taxis_oro.metricas_minuto</text>
+  <text x="955.0" y="404" text-anchor="middle" class="node-sub">Ventana fija 60s (&lt; 120s E2E)</text>
+  <rect x="840" y="440" width="230" height="68" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="955.0" y="462" text-anchor="middle" class="node-title">BigQuery (Oro Sesion)</text>
+  <text x="955.0" y="478" text-anchor="middle" class="node-sub">taxis_oro.resumen_viajes</text>
+  <text x="955.0" y="494" text-anchor="middle" class="node-sub">Ventana sesion 300s por ride_id</text>
+  <rect x="1140" y="290" width="240" height="96" rx="10" ry="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <text x="1260.0" y="312" text-anchor="middle" class="node-title">SP Batch + Calidad</text>
+  <text x="1260.0" y="328" text-anchor="middle" class="node-sub">sp_enriquecer_oro()</text>
+  <text x="1260.0" y="344" text-anchor="middle" class="node-sub">taxi_zone_geom (ST_CONTAINS)</text>
+  <text x="1260.0" y="360" text-anchor="middle" class="node-sub">auditoria_calidad (5 reglas)</text>
+  <rect x="1140" y="430" width="240" height="86" rx="10" ry="10" fill="#fef9c3" stroke="#a16207" stroke-width="1.8"/>
+  <text x="1260.0" y="452" text-anchor="middle" class="node-title">BigQuery (Oro Batch + FinOps)</text>
+  <text x="1260.0" y="468" text-anchor="middle" class="node-sub">viajes_enriquecidos / metricas_hora</text>
+  <text x="1260.0" y="484" text-anchor="middle" class="node-sub">billing_export + vw_looker_*</text>
+  <rect x="1140" y="560" width="240" height="86" rx="10" ry="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+  <text x="1260.0" y="582" text-anchor="middle" class="node-title">Looker Studio</text>
+  <text x="1260.0" y="598" text-anchor="middle" class="node-sub">Tablero 3 Preguntas + Calidad</text>
+  <text x="1260.0" y="614" text-anchor="middle" class="node-sub">Refresco: 1 min (E2E &lt; 2 min)</text>
+  <rect x="30" y="520" width="260" height="86" rx="10" ry="10" fill="#f0fdf4" stroke="#15803d" stroke-width="1.8"/>
+  <text x="160.0" y="542" text-anchor="middle" class="node-title">Cloud Scheduler + Workflows</text>
+  <text x="160.0" y="558" text-anchor="middle" class="node-sub">wf-start / wf-stop / wf-enriquecer</text>
+  <text x="160.0" y="574" text-anchor="middle" class="node-sub">wf-reproceso / wf-contingencia</text>
+  <rect x="530" y="540" width="270" height="96" rx="10" ry="10" fill="#ecfeff" stroke="#0e7490" stroke-width="1.8"/>
+  <text x="665.0" y="562" text-anchor="middle" class="node-title">Cloud Monitoring &amp; Logging</text>
+  <text x="665.0" y="578" text-anchor="middle" class="node-sub">2 Dashboards | 4+ Alertas | 2 SLOs</text>
+  <text x="665.0" y="594" text-anchor="middle" class="node-sub">Logs JSON + Contadores Beam</text>
+  <path d="M 240 303 L 280 303" class="edge"/>
+  <rect x="202.0" y="286.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="260.0" y="297.0" text-anchor="middle" class="edge-lbl">&lt; 1s</text>
+  <path d="M 480 303 L 530 303" class="edge"/>
+  <rect x="447.0" y="286.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="505.0" y="297.0" text-anchor="middle" class="edge-lbl">1 - 3s</text>
+  <path d="M 770 255 L 840 114" class="edge"/>
+  <rect x="747.0" y="167.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="805.0" y="178.5" text-anchor="middle" class="edge-lbl">JSONL (batch)</text>
+  <path d="M 770 275 L 840 204" class="edge"/>
+  <rect x="747.0" y="222.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="805.0" y="233.5" text-anchor="middle" class="edge-lbl">DLQ (&lt; 5s)</text>
+  <path d="M 770 295 L 840 294" class="edge"/>
+  <rect x="747.0" y="277.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="805.0" y="288.5" text-anchor="middle" class="edge-lbl">BQ Row (&lt; 5s)</text>
+  <path d="M 770 315 L 840 384" class="edge"/>
+  <rect x="747.0" y="332.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="805.0" y="343.5" text-anchor="middle" class="edge-lbl">60s + WM</text>
+  <path d="M 770 335 L 840 474" class="edge"/>
+  <rect x="747.0" y="387.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="805.0" y="398.5" text-anchor="middle" class="edge-lbl">300s sesion</text>
+  <path d="M 1070 294 L 1140 325" class="edge"/>
+  <rect x="1047.0" y="292.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="1105.0" y="303.5" text-anchor="middle" class="edge-lbl">Reproceso</text>
+  <path d="M 1070 474 L 1140 355" class="edge"/>
+  <rect x="1047.0" y="397.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="1105.0" y="408.5" text-anchor="middle" class="edge-lbl">MERGE 1h</text>
+  <path d="M 1260 386 L 1260 430" class="edge"/>
+  <rect x="1202.0" y="391.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="1260.0" y="402.0" text-anchor="middle" class="edge-lbl">10-20s</text>
+  <path d="M 1070 395 L 1140 590" class="edge"/>
+  <rect x="1047.0" y="475.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="1105.0" y="486.5" text-anchor="middle" class="edge-lbl">Vistas &lt; 2m</text>
+  <path d="M 1260 516 L 1260 560" class="edge"/>
+  <rect x="1202.0" y="521.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="1260.0" y="532.0" text-anchor="middle" class="edge-lbl">SQL 1 min</text>
+  <path d="M 290 540 L 530 345" class="edge-dash"/>
+  <rect x="352.0" y="425.5" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="410.0" y="436.5" text-anchor="middle" class="edge-lbl">Start/Stop/Cont.</text>
+  <path d="M 290 575 L 1140 360" class="edge-dash"/>
+  <rect x="642" y="489" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="700" y="500" text-anchor="middle" class="edge-lbl">Cron :15 cada 1h</text>
+  <path d="M 650 376 L 650 540" class="edge-dash"/>
+  <rect x="592.0" y="441.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="650.0" y="452.0" text-anchor="middle" class="edge-lbl">Metricas + Logs</text>
+  <path d="M 380 346 L 560 540" class="edge-dash"/>
+  <rect x="412.0" y="426.0" width="116" height="14" rx="3" fill="#f8fafc" opacity="0.92"/>
+  <text x="470.0" y="437.0" text-anchor="middle" class="edge-lbl">Backlog</text>
+  </svg>

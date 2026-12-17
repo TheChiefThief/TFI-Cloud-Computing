@@ -1,0 +1,54 @@
+========================================================================
+RESUMEN DE CARACTERIZACION - MUESTRA NYC TAXI RIDES (PUB/SUB)
+========================================================================
+Archivo analizado          : muestra_10min_completa.jsonl
+Lineas totales             : 445,089
+JSON validos / invalidos   : 445,089 / 0
+Bytes archivo JSONL        : 169,980,028 (162.11 MiB)
+Bytes payload orig. (est.) : 116,126,961 (110.75 MiB)
+
+--- VENTANA TEMPORAL Y TASA ---
+Pull min -> max (UTC)      : 2026-12-08 18:54:35.008107+00:00 -> 2026-12-08 19:04:28.560544+00:00 (593.55 s)
+Publish min -> max (UTC)   : 2026-12-08 18:54:24.914000+00:00 -> 2026-12-08 19:04:24.956000+00:00 (600.04 s)
+Event min -> max           : 2026-12-08 13:54:24.909190-05:00 -> 2026-12-08 14:04:24.944910-05:00
+Tasa promedio (mensajes/s) : 749.87 msg/s
+Tasa payload orig. (KB/s)  : 191.06 KB/s (0.187 MiB/s)
+Tasa JSONL con meta (KB/s) : 279.67 KB/s
+
+--- ESQUEMA OBSERVADO Y FALTANTES ---
+  - _publish_time        tipos=[str] | faltantes/null=0
+  - _pull_time           tipos=[str] | faltantes/null=0
+  - latitude             tipos=[float] | faltantes/null=0
+  - longitude            tipos=[float, int] | faltantes/null=0
+  - meter_increment      tipos=[float, int] | faltantes/null=0
+  - meter_reading        tipos=[float, int] | faltantes/null=0
+  - passenger_count      tipos=[int] | faltantes/null=0
+  - point_idx            tipos=[int] | faltantes/null=0
+  - ride_id              tipos=[str] | faltantes/null=0
+  - ride_status          tipos=[str] | faltantes/null=0
+  - timestamp            tipos=[str] | faltantes/null=0
+
+--- DISTRIBUCION POR ride_status ---
+  - enroute           :    442,760 ( 99.48%)
+  - pickup            :      1,439 (  0.32%)
+  - dropoff           :        890 (  0.20%)
+  - otro_o_faltante   :          0 (  0.00%)
+  -> Solo pickup+dropoff: 2,329 (0.52%) | Reduccion al filtrar enroute: 99.48%
+
+--- RETRASO EVENTO -> PUBLICACION (_publish_time - timestamp) ---
+  - Muestras evaluadas     : 445,089
+  - Minimo / Media / Max   : 0.002s / 0.022s / 5.326s
+  - Percentiles p50/p95/p99: 0.005s / 0.110s / 0.315s
+  - Retraso < 0s           : 0
+  - Retraso > 5s           : 9
+  - Retraso > 60s          : 0
+
+--- ANOMALIAS Y CALIDAD DE DATOS ---
+  - Viajes unicos (ride_id): 4,504
+  - Duplicados exactos (ride_id, point_idx, timestamp): 0
+  - Duplicados clave (ride_id, point_idx)             : 0
+  - Eventos desordenados globales (ts < max_ts)       : 322,886
+  - Eventos desordenados por viaje (ts < prev_ride)   : 110,540
+  - meter_increment_negativo                   : 14
+  - meter_reading_negativo                     : 14
+========================================================================

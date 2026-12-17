@@ -1,0 +1,31 @@
+flowchart LR
+    PUB_TOPIC["Pub/Sub Público<br/>taxirides-realtime<br/>Formato: JSON UTF-8 (~2.000-2.500 msg/s)"] -->|"Pull Streaming<br/>Latencia: < 1s"| PUB_SUB["Suscripción Efímera<br/>taxis-streaming-sub"]
+    PUB_SUB -->|"JSON crudo (bytes)<br/>Latencia: 1-3s"| BEAM["Dataflow / Apache Beam<br/>Validación, DLQ, Dedup, Event Time<br/>FixedWindows(60s) + Sessions(300s)<br/>Allowed Lateness: 120s"]
+
+    BEAM -->|"JSONL muestreo / respaldo<br/>Latencia: batch / min"| BRONCE[("Cloud Storage (Bronce)<br/>gs://.../bronce/")]
+    BEAM -->|"TaggedOutput JSON -> BQ Row<br/>Latencia: < 5s"| DLQ[("BigQuery (Errores / DLQ)<br/>taxis_errores.dlq_mensajes")]
+    BEAM -->|"Solo pickup/dropoff (BQ Row)<br/>Latencia: < 5s"| PLATA[("BigQuery (Plata)<br/>taxis_plata.eventos_viaje")]
+    BEAM -->|"Agregado 1 min (BQ Row)<br/>Latencia: 60s + watermark (< 120s)"| ORO_M[("BigQuery (Oro Streaming)<br/>taxis_oro.metricas_minuto")]
+    BEAM -->|"Resumen sesión (BQ Row)<br/>Latencia: 300s inactividad + watermark"| ORO_V[("BigQuery (Oro Sesión)<br/>taxis_oro.resumen_viajes")]
+
+    SCHED["Cloud Scheduler<br/>Cron Ventanas + :15 Hora"] -->|"HTTP OAuth2<br/>Disparo programado"| WF["Cloud Workflows<br/>wf-start / wf-stop / wf-enriquecer / wf-reproceso / wf-contingencia"]
+    WF -.->|"Crea sub + lanza Flex Template"| BEAM
+    WF -->|"CALL SP (SQL)<br/>Latencia: cada 1h (~10-20s)"| SP["BigQuery Stored Procedures<br/>sp_enriquecer_oro / sp_reprocesar_oro"]
+
+    ORO_V -->|"SQL MERGE"| SP
+    PLATA -->|"Reproceso SQL"| SP
+    GEO[("Public Dataset<br/>new_york_taxi_trips.taxi_zone_geom")] -->|"ST_CONTAINS Geo"| SP
+    SP --> ORO_B[("BigQuery (Oro Batch)<br/>viajes_enriquecidos / metricas_hora")]
+
+    CAL["Scheduled Query<br/>5 Controles Calidad (1h)"] --> ORO_CAL[("BigQuery<br/>taxis_oro.auditoria_calidad")]
+    BILL[("BigQuery<br/>billing_export")] --> VISTAS["Vistas Semánticas Looker<br/>vw_looker_*"]
+    ORO_M --> VISTAS
+    ORO_B --> VISTAS
+    ORO_CAL --> VISTAS
+    DLQ --> VISTAS
+
+    VISTAS -->|"SQL Directo (Refresco 1 min)<br/>Latencia E2E: < 2 min"| LOOKER["Looker Studio<br/>Tablero Operativo y Negocio"]
+
+    BEAM -.->|"Métricas Custom + Logs JSON"| MON["Cloud Monitoring & Logging<br/>2 Dashboards, 4+ Alertas, 2 SLOs"]
+    PUB_SUB -.->|"Backlog / Oldest Msg"| MON
+    ORO_M -.->|"Freshness / Volume"| MON
