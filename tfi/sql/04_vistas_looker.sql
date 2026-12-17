@@ -1,5 +1,35 @@
--- Vistas de consumo para Looker Studio (Consigna 5)
+-- Vistas de consumo para Looker Studio (Consignas 5, 7 y 8)
 -- Proyecto: tfi-cloud-taxis-2026 | Dataset destino: taxis_oro (US)
+
+CREATE OR REPLACE VIEW `tfi-cloud-taxis-2026.taxis_oro.vw_looker_ultimo_minuto` AS
+SELECT
+  window_start,
+  window_end,
+  DATETIME(window_start, 'America/New_York') AS ventana_inicio_nyc,
+  viajes_en_curso,
+  total_pasajeros,
+  ROUND(ingresos_estimados, 2) AS ingresos_estimados,
+  ultima_actualizacion AS ultima_actualizacion_utc,
+  DATETIME(ultima_actualizacion, 'America/Argentina/Buenos_Aires') AS ultima_actualizacion_arg,
+  TIMESTAMP_DIFF(ultima_actualizacion, window_end, SECOND) AS frescura_seg
+FROM `tfi-cloud-taxis-2026.taxis_oro.metricas_minuto`
+WHERE window_start >= TIMESTAMP('2026-01-01')
+QUALIFY ROW_NUMBER() OVER (ORDER BY window_start DESC, ultima_actualizacion DESC) = 1;
+
+CREATE OR REPLACE VIEW `tfi-cloud-taxis-2026.taxis_oro.vw_looker_metricas_minuto` AS
+SELECT
+  window_start,
+  window_end,
+  DATETIME(window_start, 'America/New_York') AS ventana_inicio_nyc,
+  DATETIME(window_start, 'America/Argentina/Buenos_Aires') AS ventana_inicio_arg,
+  viajes_en_curso,
+  total_pasajeros,
+  ROUND(ingresos_estimados, 2) AS ingresos_estimados,
+  ultima_actualizacion,
+  TIMESTAMP_DIFF(ultima_actualizacion, window_end, SECOND) AS frescura_seg
+FROM `tfi-cloud-taxis-2026.taxis_oro.metricas_minuto`
+WHERE window_start >= TIMESTAMP('2026-01-01')
+QUALIFY ROW_NUMBER() OVER (PARTITION BY window_start ORDER BY ultima_actualizacion DESC) = 1;
 
 CREATE OR REPLACE VIEW `tfi-cloud-taxis-2026.taxis_oro.vw_looker_viajes` AS
 SELECT
@@ -59,6 +89,8 @@ SELECT
   fecha_ejecucion AS fecha_ejecucion_utc,
   DATETIME(fecha_ejecucion, 'America/Argentina/Buenos_Aires') AS fecha_ejecucion_arg,
   regla,
-  registros_afectados,
-  estado
-FROM `tfi-cloud-taxis-2026.taxis_oro.calidad_resultados`;
+  capa_evaluada,
+  registros_anomalia,
+  estado,
+  detalle
+FROM `tfi-cloud-taxis-2026.taxis_oro.auditoria_calidad`;

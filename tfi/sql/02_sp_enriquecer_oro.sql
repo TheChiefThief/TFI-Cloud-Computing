@@ -1,11 +1,12 @@
 CREATE OR REPLACE PROCEDURE `tfi-cloud-taxis-2026.taxis_oro.sp_enriquecer_oro`()
 BEGIN
-  -- 1) Enriquecer viajes con zona y barrio de origen/destino usando ST_CONTAINS (idempotente con MERGE)
+  -- 1) Enriquecer viajes recientes (últimas 48h) con zona y barrio de origen/destino usando ST_CONTAINS
   MERGE `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos` T
   USING (
     WITH viajes_unicos AS (
       SELECT *
       FROM `tfi-cloud-taxis-2026.taxis_oro.resumen_viajes`
+      WHERE inicio_viaje >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)
       QUALIFY ROW_NUMBER() OVER (
         PARTITION BY ride_id
         ORDER BY fin_viaje DESC, tarifa_final DESC
@@ -53,7 +54,7 @@ BEGIN
   WHEN NOT MATCHED THEN
     INSERT ROW;
 
-  -- 2) Recalcular métricas agregadas por hora (idempotente con MERGE)
+  -- 2) Recalcular métricas agregadas por hora (últimas 48h)
   MERGE `tfi-cloud-taxis-2026.taxis_oro.metricas_hora` T
   USING (
     SELECT
@@ -65,6 +66,7 @@ BEGIN
       ROUND(AVG(tarifa_final), 2) AS tarifa_promedio,
       CURRENT_TIMESTAMP() AS ultima_actualizacion
     FROM `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos`
+    WHERE inicio_viaje >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)
     GROUP BY hora
   ) S
   ON T.hora = S.hora
@@ -79,12 +81,15 @@ BEGIN
   WHEN NOT MATCHED THEN
     INSERT ROW;
 
-  -- 3) Registrar control de calidad automático
+  -- 3) Registrar resumen en calidad_resultados y ejecutar los 6 controles completos
   INSERT INTO `tfi-cloud-taxis-2026.taxis_oro.calidad_resultados`
   SELECT
     CURRENT_TIMESTAMP() AS fecha_ejecucion,
     'tarifas_invalidas_en_oro' AS regla,
     COUNTIF(tarifa_final IS NULL OR tarifa_final < 0) AS registros_afectados,
     IF(COUNTIF(tarifa_final IS NULL OR tarifa_final < 0) = 0, 'OK', 'ALERTA') AS estado
-  FROM `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos`;
+  FROM `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos`
+  WHERE inicio_viaje >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY);
+
+  CALL `tfi-cloud-taxis-2026.taxis_oro.sp_ejecutar_calidad`();
 END;

@@ -30,10 +30,20 @@ CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro.metricas_hora` (
 )
 PARTITION BY DATE(hora);
 
--- Registro de ejecuciones de controles de calidad automáticos
+-- Registro resumido de control al cierre de sp_enriquecer_oro()
 CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro.calidad_resultados` (
   fecha_ejecucion TIMESTAMP,
   regla STRING,
   registros_afectados INT64,
   estado STRING
+);
+
+-- Auditoría integral de controles automáticos de calidad (Consigna 7)
+CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro.auditoria_calidad` (
+  fecha_ejecucion TIMESTAMP,
+  regla STRING,
+  capa_evaluada STRING,
+  registros_anomalia INT64,
+  estado STRING,
+  detalle STRING
 );

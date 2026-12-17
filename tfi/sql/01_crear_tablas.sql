@@ -1,12 +1,22 @@
+-- Datasets de la arquitectura Medallion (BigQuery US)
+CREATE SCHEMA IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_errores`
+OPTIONS(location="US");
+
+CREATE SCHEMA IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_plata`
+OPTIONS(location="US");
+
+CREATE SCHEMA IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro`
+OPTIONS(location="US");
+
 -- Tabla Dead-Letter (mensajes inválidos o malformados)
-CREATE TABLE IF NOT EXISTS taxis_errores.dlq_mensajes (
+CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_errores.dlq_mensajes` (
   raw_payload STRING,
   motivo_rechazo STRING,
   fecha_ingesta TIMESTAMP
 );
 
 -- Capa Plata (solo eventos pickup y dropoff validados)
-CREATE TABLE IF NOT EXISTS taxis_plata.eventos_viaje (
+CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_plata.eventos_viaje` (
   ride_id STRING,
   ride_status STRING,
   event_timestamp TIMESTAMP,
@@ -19,7 +29,7 @@ CREATE TABLE IF NOT EXISTS taxis_plata.eventos_viaje (
 PARTITION BY DATE(event_timestamp);
 
 -- Capa Oro 1: Métricas agregadas en ventanas fijas de 1 minuto
-CREATE TABLE IF NOT EXISTS taxis_oro.metricas_minuto (
+CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro.metricas_minuto` (
   window_start TIMESTAMP,
   window_end TIMESTAMP,
   viajes_en_curso INT64,
@@ -30,7 +40,7 @@ CREATE TABLE IF NOT EXISTS taxis_oro.metricas_minuto (
 PARTITION BY DATE(window_start);
 
 -- Capa Oro 2: Resumen consolidado por viaje (ventana de sesión por ride_id)
-CREATE TABLE IF NOT EXISTS taxis_oro.resumen_viajes (
+CREATE TABLE IF NOT EXISTS `tfi-cloud-taxis-2026.taxis_oro.resumen_viajes` (
   ride_id STRING,
   inicio_viaje TIMESTAMP,
   fin_viaje TIMESTAMP,

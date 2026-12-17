@@ -1,0 +1,11 @@
+{
+  "ride_id": "{{uuid()}}",
+  "point_idx": {{int(1, 50)}},
+  "latitude": {{float(40.70, 40.82)}},
+  "longitude": {{float(-74.02, -73.92)}},
+  "timestamp": "{{timestamp()}}",
+  "meter_reading": {{float(2.5, 45.0)}},
+  "meter_increment": {{float(0.01, 0.05)}},
+  "ride_status": "{{random(\"enroute\", \"pickup\", \"dropoff\")}}",
+  "passenger_count": {{int(1, 4)}}
+}

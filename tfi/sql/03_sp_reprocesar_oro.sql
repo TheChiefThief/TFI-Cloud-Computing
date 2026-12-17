@@ -7,7 +7,7 @@ BEGIN
   DELETE FROM `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos`
   WHERE inicio_viaje >= fecha_inicio AND inicio_viaje < fecha_fin;
 
-  -- 2) Reconstruir viajes desde taxis_plata.eventos_viaje y cruzar con zonas de NYC
+  -- 2) Reconstruir viajes desde taxis_plata.eventos_viaje (incluye +2h para viajes que cruzan de hora)
   INSERT INTO `tfi-cloud-taxis-2026.taxis_oro.viajes_enriquecidos`
   WITH viajes_plata AS (
     SELECT
@@ -22,8 +22,11 @@ BEGIN
       ARRAY_AGG(latitude ORDER BY event_timestamp DESC LIMIT 1)[OFFSET(0)] AS lat_destino,
       ARRAY_AGG(longitude ORDER BY event_timestamp DESC LIMIT 1)[OFFSET(0)] AS lon_destino
     FROM `tfi-cloud-taxis-2026.taxis_plata.eventos_viaje`
-    WHERE event_timestamp >= fecha_inicio AND event_timestamp < fecha_fin
+    WHERE event_timestamp >= fecha_inicio
+      AND event_timestamp < TIMESTAMP_ADD(fecha_fin, INTERVAL 2 HOUR)
     GROUP BY ride_id
+    HAVING MIN(event_timestamp) >= fecha_inicio
+       AND MIN(event_timestamp) < fecha_fin
   )
   SELECT
     v.ride_id,

@@ -1,13 +1,28 @@
 main:
   params: [args]
   steps:
+    - init_args:
+        assign:
+          - safe_args: {}
+    - check_args:
+        switch:
+          - condition: ${args != null}
+            assign:
+              - safe_args: ${args}
     - init:
         assign:
           - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
           - region: "us-central1"
-          - subscription_name: "taxis-streaming-sub"
+          - mode: ${default(map.get(safe_args, "mode"), "CANCEL")}
+          - target_state: "JOB_STATE_CANCELLED"
+          - subscription_name: ${default(map.get(safe_args, "subscription_name"), "taxis-streaming-sub")}
           - subscription_path: ${"projects/" + project_id + "/subscriptions/" + subscription_name}
-          - cancelados: []
+          - detenidos: []
+    - check_drain_mode:
+        switch:
+          - condition: ${mode == "DRAIN"}
+            assign:
+              - target_state: "JOB_STATE_DRAINED"
 
     - listar_jobs_activos:
         call: http.get
@@ -19,26 +34,26 @@ main:
             filter: "ACTIVE"
         result: jobs_resp
 
-    - cancelar_jobs:
+    - detener_jobs:
         for:
           value: job
           in: ${default(map.get(jobs_resp.body, "jobs"), [])}
           steps:
             - filtrar_nombre:
                 switch:
-                  - condition: ${not text.match_regex(job.name, "^taxis-streaming")}
+                  - condition: ${not text.match_regex(job.name, "^(taxis-streaming|tfi-generador-contingencia)")}
                     next: continue
-            - enviar_cancel:
+            - enviar_stop:
                 call: http.put
                 args:
                   url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/jobs/" + job.id}
                   auth:
                     type: OAuth2
                   body:
-                    requestedState: "JOB_STATE_CANCELLED"
-            - registrar_cancelado:
+                    requestedState: ${target_state}
+            - registrar_detenido:
                 assign:
-                  - cancelados: ${list.concat(cancelados, job.id)}
+                  - detenidos: ${list.concat(detenidos, job.id)}
 
     - eliminar_suscripcion:
         try:
@@ -61,4 +76,5 @@ main:
     - devolver_resultado:
         return:
           estado: "DETENIDO"
-          jobs_cancelados: ${cancelados}
+          modo: ${mode}
+          jobs_detenidos: ${detenidos}

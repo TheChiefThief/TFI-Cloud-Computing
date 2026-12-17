@@ -1,14 +1,22 @@
 main:
   params: [args]
   steps:
+    - init_args:
+        assign:
+          - safe_args: {}
+    - check_args:
+        switch:
+          - condition: ${args != null}
+            assign:
+              - safe_args: ${args}
     - init:
         assign:
           - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
           - region: "us-central1"
-          - topic: "projects/pubsub-public-data/topics/taxirides-realtime"
-          - subscription_name: "taxis-streaming-sub"
+          - topic: ${default(map.get(safe_args, "topic"), "projects/pubsub-public-data/topics/taxirides-realtime")}
+          - subscription_name: ${default(map.get(safe_args, "subscription_name"), "taxis-streaming-sub")}
           - subscription_path: ${"projects/" + project_id + "/subscriptions/" + subscription_name}
-          - template_gcs_path: "gs://tfi-cloud-taxis-2026-tfi-taxis/templates/taxis-streaming.json"
+          - template_gcs_path: ${"gs://" + project_id + "-tfi-taxis/templates/taxis-streaming.json"}
 
     - verificar_job_activo:
         call: http.get
@@ -67,11 +75,12 @@ main:
               parameters:
                 input_mode: "pubsub"
                 subscription: ${subscription_path}
+                project_id: ${project_id}
               environment:
-                tempLocation: "gs://tfi-cloud-taxis-2026-tfi-taxis/temp"
-                stagingLocation: "gs://tfi-cloud-taxis-2026-tfi-taxis/staging"
-                numWorkers: 1
-                maxWorkers: 2
+                tempLocation: ${"gs://" + project_id + "-tfi-taxis/temp"}
+                stagingLocation: ${"gs://" + project_id + "-tfi-taxis/staging"}
+                numWorkers: 2
+                maxWorkers: 4
                 machineType: "e2-standard-2"
                 enableStreamingEngine: true
         result: launch_resp
