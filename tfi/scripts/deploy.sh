@@ -48,7 +48,8 @@ for sql_file in \
   "${TFI_DIR}/sql/05_calidad_datos.sql" \
   "${TFI_DIR}/sql/02_sp_enriquecer_oro.sql" \
   "${TFI_DIR}/sql/03_sp_reprocesar_oro.sql" \
-  "${TFI_DIR}/sql/04_vistas_looker.sql"
+  "${TFI_DIR}/sql/04_vistas_looker.sql" \
+  "${TFI_DIR}/sql/07_finops_guard.sql"
 do
   echo "  -> Ejecutando $(basename "${sql_file}") (US)"
   bq query --use_legacy_sql=false --location=US < "${sql_file}"
@@ -82,7 +83,8 @@ for pair in \
   "wf-taxis-stop:stop_pipeline.yaml" \
   "wf-taxis-enriquecer:enriquecer_oro.yaml" \
   "wf-taxis-reproceso:reproceso.yaml" \
-  "wf-taxis-contingencia:wf-taxis-contingencia.yaml"
+  "wf-taxis-contingencia:wf-taxis-contingencia.yaml" \
+  "wf-taxis-finops-guard:wf_finops_guard.yaml"
 do
   wf_name="${pair%%:*}"
   wf_file="${pair##*:}"

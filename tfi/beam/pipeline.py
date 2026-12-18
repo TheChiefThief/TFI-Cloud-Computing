@@ -222,49 +222,55 @@ class CombinadorMinutoPorViaje(beam.CombineFn):
 
 
 class EmitirResumenMinutoPorViaje(beam.DoFn):
-    """Actualiza contadores de duplicados/tardios y emite 3 escalares por viaje en la ventana."""
+    """Actualiza contadores de duplicados/tardios y emite metricas por ride_id en la ventana."""
 
     def __init__(self):
         self.contador_duplicados = Metrics.counter("pipeline_taxis", "mensajes_duplicados")
         self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
 
     def process(self, elemento, pane_info=beam.DoFn.PaneInfoParam):
-        _, resumen = elemento
+        ride_id, resumen = elemento
         if resumen is None:
             return
         max_pax, ingresos_viaje, dups = resumen
-        if dups > 0:
+        if dups > 0 and pane_info.timing != PaneInfoTiming.LATE:
             self.contador_duplicados.inc(dups)
         if pane_info.timing == PaneInfoTiming.LATE:
             self.contador_tardios.inc()
-        yield (1, max_pax, ingresos_viaje)
+        yield (str(ride_id), max_pax, ingresos_viaje)
 
 
 class CombinadorTotalesMinuto(beam.CombineFn):
-    """Suma unicamente 3 escalares por ventana de 1 minuto (viajes, pasajeros, ingresos)."""
+    """Agrega viajes unicos por ride_id en ventana de 1 minuto (idempotente ante panes tardios)."""
 
     def create_accumulator(self):
-        return [0, 0, 0.0]
+        return {}
 
     def add_input(self, acc, item):
-        acc[0] += item[0]
-        acc[1] += item[1]
-        acc[2] += item[2]
+        ride_id, pax, inc = item
+        if ride_id not in acc:
+            acc[ride_id] = (pax, inc)
+        else:
+            prev_pax, prev_inc = acc[ride_id]
+            acc[ride_id] = (max(prev_pax, pax), max(prev_inc, inc))
         return acc
 
     def merge_accumulators(self, acumuladores):
-        total = [0, 0, 0.0]
+        merged = {}
         for acc in acumuladores:
-            total[0] += acc[0]
-            total[1] += acc[1]
-            total[2] += acc[2]
-        return total
+            for ride_id, (pax, inc) in acc.items():
+                if ride_id not in merged:
+                    merged[ride_id] = (pax, inc)
+                else:
+                    prev_pax, prev_inc = merged[ride_id]
+                    merged[ride_id] = (max(prev_pax, pax), max(prev_inc, inc))
+        return merged
 
     def extract_output(self, acc):
         return {
-            "viajes_en_curso": acc[0],
-            "total_pasajeros": acc[1],
-            "ingresos_estimados": round(acc[2], 4),
+            "viajes_en_curso": len(acc),
+            "total_pasajeros": sum(v[0] for v in acc.values()),
+            "ingresos_estimados": round(sum(v[1] for v in acc.values()), 4),
         }
 
 

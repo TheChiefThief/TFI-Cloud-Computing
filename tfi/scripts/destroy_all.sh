@@ -21,10 +21,10 @@ for job_id in $(gcloud dataflow jobs list --region="${REGION}" --status=active -
 done
 
 echo "2/6 Eliminando Cloud Scheduler y Workflows..."
-for sch in sch-taxis-start sch-taxis-stop sch-taxis-enriquecer; do
+for sch in sch-taxis-start sch-taxis-stop sch-taxis-enriquecer sch-taxis-finops-guard; do
   gcloud scheduler jobs delete "${sch}" --location="${REGION}" --quiet || true
 done
-for wf in wf-taxis-start wf-taxis-stop wf-taxis-enriquecer wf-taxis-reproceso wf-taxis-contingencia; do
+for wf in wf-taxis-start wf-taxis-stop wf-taxis-enriquecer wf-taxis-reproceso wf-taxis-contingencia wf-taxis-finops-guard; do
   gcloud workflows delete "${wf}" --location="${REGION}" --quiet || true
 done
 

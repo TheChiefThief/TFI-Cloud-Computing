@@ -5,43 +5,47 @@ Este directorio contiene los artefactos de código, infraestructura, SQL, observ
 ---
 
 ## 1. `beam/` — Procesamiento en Streaming (Apache Beam / Dataflow)
-* **`pipeline.py`:** Pipeline principal en Python. Soporta `--input_mode=local` (lectura de JSONL local) y `--input_mode=pubsub` (lectura desde `taxis-streaming-sub`).
-  * Valida tipos de datos, coordenadas dentro de Nueva York, pasajeros (`1..8`) y tarifas (`>= 0`).
-  * Envía registros inválidos por `TaggedOutput` a `taxis_errores.dlq_mensajes` y emite logs JSON estructurados (`MENSAJE_RECHAZADO_DLQ`).
-  * Aplica ventanas fijas de 1 minuto con `allowed_lateness` de 2 minutos y publica 4 contadores personalizados (`mensajes_validos`, `mensajes_invalidos`, `mensajes_duplicados`, `mensajes_tardios`).
-* **`test_late_data.py`:** Prueba local para verificar el comportamiento de watermarks y triggers ante eventos fuera de orden.
-* **`Dockerfile` & `metadata.json`:** Empaquetado como **Dataflow Flex Template** (`python311-template-launcher-base`) almacenado en Artifact Registry (`tfi-taxis-repo`) y Cloud Storage (`gs://tfi-cloud-taxis-2026-tfi-taxis/templates/taxis-streaming.json`).
+* **`pipeline.py`:** Pipeline principal en Python (`--input_mode=local` o `--input_mode=pubsub` contra `taxis-streaming-sub`, con `--project_id`).
+  * Valida tipos de datos, coordenadas dentro de Nueva York (`40.4..41.0`, `-74.3..-73.6`), pasajeros (`1..8`), `meter_reading >= 0`, `meter_increment >= 0` y `ride_status`.
+  * Envía registros inválidos por `TaggedOutput` a `taxis_errores.dlq_mensajes` con logs JSON estructurados (`MENSAJE_RECHAZADO_DLQ`).
+  * Aplica *fan-out* directo a 3 ramas en *event time*: Capa Plata filtrada (`pickup/dropoff`, `-99,48 %` de volumen), `metricas_minuto` (`FixedWindows(60)`, `allowed_lateness=120`, acumulador idempotente por `ride_id`) y `resumen_viajes` (`Sessions(300)` con estado `O(1)`).
+  * Publica 4 contadores personalizados: `mensajes_validos`, `mensajes_invalidos`, `mensajes_duplicados`, `mensajes_tardios`.
+* **`test_late_data.py`:** Pruebas unitarias en `DirectRunner` con `TestStream` para validar *watermarks*, disparo `ON_TIME` / `LATE`, descarte tras `allowed_lateness=120s` e idempotencia de `CombinadorTotalesMinuto`.
+* **`Dockerfile`, `requirements.txt` & `metadata.json`:** Empaquetado como **Dataflow Flex Template** compilado con **Kaniko** en Artifact Registry (`tfi-taxis-repo/taxis-streaming:latest`) y publicado en `gs://tfi-cloud-taxis-2026-tfi-taxis/templates/taxis-streaming.json`.
 
 ---
 
 ## 2. `orquestacion/` — Automatización Serverless (Cloud Workflows + Scheduler)
-* **`start_pipeline.yaml` (`wf-taxis-start`):** Verifica que no exista un job activo, crea la suscripción `taxis-streaming-sub` y lanza el Flex Template en `us-central1`.
-* **`stop_pipeline.yaml` (`wf-taxis-stop`):** Detiene el job activo de Dataflow y elimina la suscripción de Pub/Sub para cortar costos fuera de ventana.
-* **`enriquecer_oro.yaml` (`wf-taxis-enriquecer`):** Invoca el procedimiento `taxis_oro.sp_enriquecer_oro()` en BigQuery y espera su finalización mediante *polling*.
-* **`reproceso.yaml` (`wf-taxis-reproceso`):** Ejecuta `taxis_oro.sp_reprocesar_oro(@fecha_inicio, @fecha_fin)` para recalcular de forma idempotente cualquier ventana horaria.
-* **`setup_scheduler.sh`:** Configura los disparadores cron en **Cloud Scheduler** (`America/Argentina/Buenos_Aires`).
+* **`start_pipeline.yaml` (`wf-taxis-start`):** Verifica que no exista un job activo, crea `taxis-streaming-sub` de forma idempotente (maneja `409`) y lanza el Flex Template en `us-central1` (`2–4` workers `e2-standard-2`, Streaming Engine).
+* **`stop_pipeline.yaml` (`wf-taxis-stop`):** Detiene jobs activos (`CANCEL` por defecto o `DRAIN`) y elimina `taxis-streaming-sub` para evitar retención ociosa.
+* **`enriquecer_oro.yaml` (`wf-taxis-enriquecer`):** Invoca `taxis_oro.sp_enriquecer_oro()` en BigQuery (`US`) y realiza *polling* hasta completar.
+* **`reproceso.yaml` (`wf-taxis-reproceso`):** Ejecuta `taxis_oro.sp_reprocesar_oro(@fecha_inicio, @fecha_fin)` de forma idempotente.
+* **`wf-taxis-contingencia.yaml` & `taxi_schema.json`:** Plan de contingencia controlado con generador sintético en Dataflow ante indisponibilidad del tópico público.
+* **`wf_finops_guard.yaml` (`wf-taxis-finops-guard` — Valor Agregado):** Consulta `billing_export` (`us-central1`), `taxis_oro` (`US`) y Dataflow activo; calcula *Unit Economics* (USD / 1.000 viajes) y ejecuta un *Circuit Breaker* automático (`wf-taxis-stop`) si se supera `max_daily_usd` con `dry_run: false`.
+* **`setup_scheduler.sh`:** Configura los 4 disparadores cron en **Cloud Scheduler** (`sch-taxis-start`, `sch-taxis-stop`, `sch-taxis-enriquecer`, `sch-taxis-finops-guard`) en `America/Argentina/Buenos_Aires`, pausados por defecto.
 
 ---
 
-## 3. `sql/` — Modelo Medallion, Enriquecimiento y Calidad en BigQuery
-* **`01_crear_tablas.sql` & `01_ddl_oro_batch.sql`:** Definición de tablas particionadas y clusterizadas en `taxis_plata`, `taxis_oro` y `taxis_errores`.
-* **`02_sp_enriquecer_oro.sql`:** Cruce geoespacial (`ST_CONTAINS`) entre las coordenadas de viaje y `bigquery-public-data.new_york_taxi_trips.taxi_zone_geom` para asignar barrios/zonas de NYC y consolidar métricas horarias.
-* **`03_sp_reprocesar_oro.sql`:** Reproceso histórico de Capa Oro a partir de `taxis_plata.eventos_viaje`.
-* **`04_vistas_looker.sql`:** Vistas semánticas (`vw_looker_*`) consumidas por Looker Studio para optimizar rendimiento y costos de consulta.
-* **`05_calidad_datos.sql`:** Controles automáticos de integridad (tarifas negativas, coordenadas fuera de NYC, pasajeros inválidos, viajes sin cierre y anomalías de volumen).
+## 3. `sql/` — Modelo Medallion, Enriquecimiento, Calidad y FinOps en BigQuery
+* **`01_crear_tablas.sql` & `01_ddl_oro_batch.sql`:** Esquemas (`CREATE SCHEMA IF NOT EXISTS`) y tablas particionadas/clusterizadas en `taxis_errores`, `taxis_plata` y `taxis_oro`.
+* **`02_sp_enriquecer_oro.sql`:** Cruce geoespacial (`ST_CONTAINS`) con `bigquery-public-data.new_york_taxi_trips.taxi_zone_geom`, consolidación horaria e invocación de `sp_ejecutar_calidad()`.
+* **`03_sp_reprocesar_oro.sql`:** Recálculo histórico por ventana horaria con `+2h` de *lookahead* y `HAVING MIN(event_timestamp)` para no truncar viajes que cruzan de hora.
+* **`04_vistas_looker.sql`:** 6 vistas semánticas `vw_looker_*` en `taxis_oro` (`US`), incluyendo deduplicación en consulta (`QUALIFY ROW_NUMBER()`) y auditoría de calidad.
+* **`05_calidad_datos.sql`:** Procedimiento `sp_ejecutar_calidad()` con **6 reglas automáticas (`R1..R6`)** sobre las últimas 24h con podado de particiones.
+* **`06_vista_billing.sql`:** Vista `billing_export.vw_looker_costos_hora` en `us-central1`.
+* **`07_finops_guard.sql`:** Tabla `taxis_oro.reporte_finops_salud` y vista `vw_looker_finops_salud` para Looker Studio.
 
 ---
 
-## 4. `observabilidad/` — Tableros y Alertas (Cloud Monitoring)
-* **`dashboard_monitoring.json`:** Definición JSON del tablero Nivel 1 (`TFI - Operabilidad Pipeline Taxis`) con métricas nativas de Pub/Sub, Dataflow y BigQuery.
-* **`dashboard_calidad_custom.json`:** Definición JSON del tablero Nivel 2 (`TFI - Calidad y Métricas Custom`) con los contadores custom de Beam.
-* **`alertas_monitoring.json`:** Exportación de las 4 políticas de alerta activas (Backlog alto en Pub/Sub, System Lag alto en Dataflow, Errores elevados en DLQ y Job Dataflow fallido).
+## 4. `observabilidad/` — Tableros, Alertas y SLOs (Cloud Monitoring)
+* **`dashboard_monitoring.json`:** Tablero Nivel 1 (`TFI - Operabilidad Pipeline Taxis`, 9 paneles: Pub/Sub, Dataflow CPU/lag/elementos y BigQuery bytes/errores).
+* **`dashboard_calidad_custom.json`:** Tablero Nivel 2 (`TFI - Calidad y Métricas Custom`, 4 paneles: contadores custom Beam, DLQ `taxis_errores`, `data_watermark_age` vs SLO `120s`, filas Oro/min).
+* **`alertas_monitoring.json`:** Las 4 políticas de alerta activas (Backlog Pub/Sub `> 10.000`, System Lag `> 180s`, Job Dataflow fallido y Errores DLQ `> 50` filtrados en `taxis_errores`).
+* **`slos_monitoring.json`:** Servicio `Pipeline Streaming Taxis NYC` con 2 SLOs (`Frescura <= 120s` al `99,0 %` y `Latencia <= 60s` al `99,5 %`).
 
 ---
 
-## 5. `docs/` — Arquitectura, Contratos y Postmortems
-* **`contratos_datos.md`:** Especificación formal de esquemas de entrada, reglas de validación y tablas de salida.
-* **`adr.md`:** Registro de las 5 decisiones arquitectónicas principales y comparativa de costos.
-* **`diagramas.md`:** Diagramas de arquitectura end-to-end y linaje de datos en sintaxis Mermaid.
-* **`postmortems.md`:** Documentación de las 3 pruebas de falla controladas (caída de job, ráfaga DLQ y revocación IAM 403) con sus tiempos de detección (MTTD) y recuperación (MTTR).
-EOF
+## 5. `scripts/` y `docs/` — Despliegue Automático y Documentación
+* **`scripts/deploy.sh` & `scripts/destroy_all.sh`:** Automatización completa de despliegue (`deploy.sh`) y eliminación integral post-defensa (`destroy_all.sh --confirm`).
+* **`docs/caracterizacion_y_requerimientos.md`, `contratos_datos.md`, `diagramas.md` & `diagramas/`:** Perfilamiento empírico de 10 minutos, preguntas de negocio, RNF, contratos formales y diagramas Mermaid/SVG.
+* **`docs/evidencia_datos_tardios.md`, `linaje_datos.md`, `postmortems.md`, `adr.md` & `guia_defensa_e_informe.md`:** Evidencias de lateness, linaje/Dataplex, 3 postmortems reales (MTTD/MTTR), 6 ADRs (`ADR-001..006`) y guía para informe y defensa oral.

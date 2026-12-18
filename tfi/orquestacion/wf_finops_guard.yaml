@@ -1,0 +1,254 @@
+main:
+  params: [args]
+  steps:
+    - init_args:
+        assign:
+          - safe_args: {}
+    - check_args:
+        switch:
+          - condition: ${args != null}
+            assign:
+              - safe_args: ${args}
+    - init:
+        assign:
+          - project_id: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          - region: "us-central1"
+          - max_daily_usd: ${double(default(map.get(safe_args, "max_daily_usd"), 15.0))}
+          - dry_run: ${default(map.get(safe_args, "dry_run"), true)}
+          - presupuesto_total_usd: ${double(default(map.get(safe_args, "presupuesto_total_usd"), 300.0))}
+          - billing_table: ${default(map.get(safe_args, "billing_table"), "tfi-cloud-taxis-2026.billing_export.gcp_billing_export_v1_01E7AB_EB7C0A_A13292")}
+          - bq_query_url: ${"https://bigquery.googleapis.com/bigquery/v2/projects/" + project_id + "/queries"}
+          - sql_b1: "SELECT ROUND(COALESCE(SUM(IF(usage_start_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), cost, 0)), 0), 4), "
+          - sql_b2: "ROUND(COALESCE(SUM(IF(usage_start_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), cost + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0), 0)), 0), 4), "
+          - sql_b3: "ROUND(COALESCE(SUM(cost), 0), 4) FROM `"
+          - sql_billing: ${sql_b1 + sql_b2 + sql_b3 + billing_table + "` WHERE _PARTITIONTIME >= TIMESTAMP('2026-12-01')"}
+          - sql_o1: "SELECT COALESCE((SELECT SUM(total_viajes) FROM `"
+          - sql_o2: ".taxis_oro.metricas_hora` WHERE DATE(hora) >= DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY) AND hora >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)), 0), "
+          - sql_o3: "COALESCE((SELECT COUNTIF(estado != 'OK') FROM (SELECT estado FROM `"
+          - sql_o4: ".taxis_oro.auditoria_calidad` WHERE fecha_ejecucion >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR) ORDER BY fecha_ejecucion DESC LIMIT 6)), 0)"
+          - sql_oro: ${sql_o1 + project_id + sql_o2 + sql_o3 + project_id + sql_o4}
+          - sql_ins1: ".taxis_oro.reporte_finops_salud` (fecha_evaluacion, ventana_horas, costo_bruto_dia_usd, costo_neto_dia_usd, costo_bruto_acumulado_usd, "
+          - sql_ins2: "credito_restante_est_usd, viajes_procesados_dia, costo_por_1k_viajes_usd, proyeccion_mensual_usd, reglas_calidad_fallidas, "
+          - sql_ins3: "jobs_dataflow_activos, umbral_diario_usd, dry_run, accion_tomada, motivo) VALUES (CURRENT_TIMESTAMP(), 24, @costo_bruto_dia, "
+          - sql_ins4: "@costo_neto_dia, @costo_bruto_acum, @credito_restante, @viajes_24h, @costo_por_1k_viajes, @proyeccion_mensual, @reglas_fallidas, @jobs_activos, @max_daily_usd, @dry_run, @accion_tomada, @motivo)"
+          - sql_insert: ${"INSERT INTO `" + project_id + sql_ins1 + sql_ins2 + sql_ins3 + sql_ins4}
+
+    - consultar_billing:
+        call: http.post
+        args:
+          url: ${bq_query_url}
+          auth:
+            type: OAuth2
+          body:
+            query: ${sql_billing}
+            useLegacySql: false
+            location: "us-central1"
+            timeoutMs: 30000
+        result: billing_resp
+
+    - consultar_oro:
+        call: http.post
+        args:
+          url: ${bq_query_url}
+          auth:
+            type: OAuth2
+          body:
+            query: ${sql_oro}
+            useLegacySql: false
+            location: "US"
+            timeoutMs: 30000
+        result: oro_resp
+
+    - consultar_dataflow_activos:
+        call: http.get
+        args:
+          url: ${"https://dataflow.googleapis.com/v1b3/projects/" + project_id + "/locations/" + region + "/jobs"}
+          auth:
+            type: OAuth2
+          query:
+            filter: "ACTIVE"
+        result: df_resp
+
+    - contar_jobs:
+        assign:
+          - jobs_activos: 0
+    - loop_jobs:
+        for:
+          value: job
+          in: ${default(map.get(df_resp.body, "jobs"), [])}
+          steps:
+            - check_nombre_job:
+                switch:
+                  - condition: ${text.match_regex(job.name, "^(taxis-streaming|tfi-generador-contingencia)")}
+                    assign:
+                      - jobs_activos: ${jobs_activos + 1}
+
+    - extraer_y_calcular:
+        assign:
+          - b_row: ${billing_resp.body.rows[0].f}
+          - o_row: ${oro_resp.body.rows[0].f}
+          - costo_bruto_dia: ${double(default(b_row[0].v, 0.0))}
+          - costo_neto_dia: ${double(default(b_row[1].v, 0.0))}
+          - costo_bruto_acum: ${double(default(b_row[2].v, 0.0))}
+          - viajes_24h: ${int(default(o_row[0].v, 0))}
+          - reglas_fallidas: ${int(default(o_row[1].v, 0))}
+          - credito_restante: ${presupuesto_total_usd - costo_bruto_acum}
+          - proyeccion_mensual: ${costo_bruto_dia * 30.0}
+          - costo_por_1k_viajes: 0.0
+          - accion_tomada: "OK"
+          - motivo: "DENTRO_DE_PRESUPUESTO"
+          - log_severity: "INFO"
+
+    - clamp_credito:
+        switch:
+          - condition: ${credito_restante < 0.0}
+            assign:
+              - credito_restante: 0.0
+
+    - calcular_unit_economics:
+        switch:
+          - condition: ${viajes_24h > 0}
+            assign:
+              - costo_por_1k_viajes: ${(costo_bruto_dia / viajes_24h) * 1000.0}
+
+    - evaluar_circuit_breaker:
+        switch:
+          - condition: ${costo_bruto_dia > max_daily_usd and dry_run}
+            assign:
+              - accion_tomada: "ALERTA_DRY_RUN"
+              - motivo: "UMBRAL_DIARIO_SUPERADO_SIMULACION"
+              - log_severity: "WARNING"
+          - condition: ${costo_bruto_dia > max_daily_usd and (not dry_run)}
+            next: ejecutar_stop_emergencia
+
+    - log_y_persistir_normal:
+        next: persistir_reporte
+
+    - ejecutar_stop_emergencia:
+        call: http.post
+        args:
+          url: ${"https://workflowexecutions.googleapis.com/v1/projects/" + project_id + "/locations/" + region + "/workflows/wf-taxis-stop/executions"}
+          auth:
+            type: OAuth2
+          body:
+            argument: "{\"mode\":\"CANCEL\"}"
+        result: stop_exec
+        next: marcar_stop_ejecutado
+
+    - marcar_stop_ejecutado:
+        assign:
+          - accion_tomada: "CIRCUIT_BREAKER_STOP"
+          - motivo: ${"UMBRAL_DIARIO_SUPERADO_STOP_EJECUTADO:" + default(map.get(stop_exec.body, "name"), "wf-taxis-stop")}
+          - log_severity: "WARNING"
+
+    - persistir_reporte:
+        call: http.post
+        args:
+          url: ${bq_query_url}
+          auth:
+            type: OAuth2
+          body:
+            query: ${sql_insert}
+            useLegacySql: false
+            location: "US"
+            timeoutMs: 30000
+            parameterMode: "NAMED"
+            queryParameters:
+              - name: "costo_bruto_dia"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(costo_bruto_dia)}
+              - name: "costo_neto_dia"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(costo_neto_dia)}
+              - name: "costo_bruto_acum"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(costo_bruto_acum)}
+              - name: "credito_restante"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(credito_restante)}
+              - name: "viajes_24h"
+                parameterType:
+                  type: "INT64"
+                parameterValue:
+                  value: ${string(viajes_24h)}
+              - name: "costo_por_1k_viajes"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(costo_por_1k_viajes)}
+              - name: "proyeccion_mensual"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(proyeccion_mensual)}
+              - name: "reglas_fallidas"
+                parameterType:
+                  type: "INT64"
+                parameterValue:
+                  value: ${string(reglas_fallidas)}
+              - name: "jobs_activos"
+                parameterType:
+                  type: "INT64"
+                parameterValue:
+                  value: ${string(jobs_activos)}
+              - name: "max_daily_usd"
+                parameterType:
+                  type: "FLOAT64"
+                parameterValue:
+                  value: ${string(max_daily_usd)}
+              - name: "dry_run"
+                parameterType:
+                  type: "BOOL"
+                parameterValue:
+                  value: ${string(dry_run)}
+              - name: "accion_tomada"
+                parameterType:
+                  type: "STRING"
+                parameterValue:
+                  value: ${accion_tomada}
+              - name: "motivo"
+                parameterType:
+                  type: "STRING"
+                parameterValue:
+                  value: ${motivo}
+
+    - emitir_log:
+        call: sys.log
+        args:
+          severity: ${log_severity}
+          json:
+            evento: "FINOPS_GUARD_EVALUACION"
+            accion_tomada: ${accion_tomada}
+            motivo: ${motivo}
+            costo_bruto_dia_usd: ${costo_bruto_dia}
+            costo_bruto_acumulado_usd: ${costo_bruto_acum}
+            credito_restante_est_usd: ${credito_restante}
+            viajes_procesados_dia: ${viajes_24h}
+            costo_por_1k_viajes_usd: ${costo_por_1k_viajes}
+            jobs_dataflow_activos: ${jobs_activos}
+            reglas_calidad_fallidas: ${reglas_fallidas}
+            dry_run: ${dry_run}
+
+    - devolver_resultado:
+        return:
+          accion_tomada: ${accion_tomada}
+          motivo: ${motivo}
+          costo_bruto_dia_usd: ${costo_bruto_dia}
+          costo_neto_dia_usd: ${costo_neto_dia}
+          costo_bruto_acumulado_usd: ${costo_bruto_acum}
+          credito_restante_est_usd: ${credito_restante}
+          viajes_procesados_dia: ${viajes_24h}
+          costo_por_1k_viajes_usd: ${costo_por_1k_viajes}
+          proyeccion_mensual_usd: ${proyeccion_mensual}
+          reglas_calidad_fallidas: ${reglas_fallidas}
+          jobs_dataflow_activos: ${jobs_activos}
+          umbral_diario_usd: ${max_daily_usd}
+          dry_run: ${dry_run}

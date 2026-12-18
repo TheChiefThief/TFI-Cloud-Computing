@@ -50,8 +50,11 @@ upsert_scheduler "sch-taxis-stop" "0 20 * * *" "wf-taxis-stop"
 # 3. Enriquecimiento batch y controles de calidad cada hora (minuto :15)
 upsert_scheduler "sch-taxis-enriquecer" "15 * * * *" "wf-taxis-enriquecer"
 
+# 4. Watchdog FinOps activo y Circuit Breaker cada hora (minuto :30)
+upsert_scheduler "sch-taxis-finops-guard" "30 * * * *" "wf-taxis-finops-guard" '{"argument":"{\"max_daily_usd\":15.0,\"dry_run\":false}"}'
+
 # Todos quedan pausados por defecto hasta iniciar la ventana planificada
-for job in sch-taxis-start sch-taxis-stop sch-taxis-enriquecer; do
+for job in sch-taxis-start sch-taxis-stop sch-taxis-enriquecer sch-taxis-finops-guard; do
   gcloud scheduler jobs pause "${job}" --location="${REGION}" --quiet
 done
 
