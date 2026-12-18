@@ -1,288 +1,310 @@
-{
-  "displayName": "TFI - Operabilidad Pipeline Taxis",
-  "dashboardFilters": [],
-  "description": "",
-  "labels": {},
-  "mosaicLayout": {
-    "columns": 48,
-    "tiles": [
-      {
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Cola Pub/Sub",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_MEAN"
-                    },
-                    "filter": "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" resource.type=\"pubsub_subscription\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "xPos": 24,
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Antigüedad del mensaje más viejo",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_MAX",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_MAX"
-                    },
-                    "filter": "metric.type=\"pubsub.googleapis.com/subscription/oldest_unacked_message_age\" resource.type=\"pubsub_subscription\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "yPos": 16,
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Retraso del sistema Dataflow (System Lag)",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_MAX",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_MAX"
-                    },
-                    "filter": "metric.type=\"dataflow.googleapis.com/job/system_lag\" resource.type=\"dataflow_job\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "yPos": 16,
-        "xPos": 24,
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Frescura del dato (Watermark Age)",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_MEAN"
-                    },
-                    "filter": "metric.type=\"dataflow.googleapis.com/job/data_watermark_age\" resource.type=\"dataflow_job\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "yPos": 32,
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Throughput Dataflow (Elementos/seg)",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_RATE"
-                    },
-                    "filter": "metric.type=\"dataflow.googleapis.com/job/elements_produced_count\" resource.type=\"dataflow_job\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "yPos": 32,
-        "xPos": 24,
-        "height": 16,
-        "width": 24,
-        "widget": {
-          "title": "Filas insertadas en BigQuery",
-          "id": "",
-          "xyChart": {
-            "chartOptions": {
-              "displayHorizontal": false,
-              "mode": "COLOR",
-              "showLegend": false
-            },
-            "dataSets": [
-              {
-                "breakdowns": [],
-                "dimensions": [],
-                "legendTemplate": "",
-                "measures": [],
-                "minAlignmentPeriod": "60s",
-                "plotType": "LINE",
-                "sort": [],
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "outputFullDuration": false,
-                  "timeSeriesFilter": {
-                    "aggregation": {
-                      "alignmentPeriod": "60s",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [],
-                      "perSeriesAligner": "ALIGN_RATE"
-                    },
-                    "filter": "metric.type=\"bigquery.googleapis.com/storage/uploaded_row_count\" resource.type=\"bigquery_dataset\""
-                  },
-                  "unitOverride": ""
-                }
-              }
-            ],
-            "thresholds": [],
-            "yAxis": {
-              "label": "",
-              "scale": "LINEAR"
-            }
-          }
-        }
-      }
-    ]
-  }
+﻿{
+    "name":  "projects/386842366237/dashboards/12a6f02f-28da-4c8c-89e9-2e12e8e6eb65",
+    "displayName":  "TFI - Operabilidad Pipeline Taxis",
+    "etag":  "5a1677aad13fd93b1f8613b320e2ac92",
+    "mosaicLayout":  {
+                         "columns":  48,
+                         "tiles":  [
+                                       {
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Cola Pub/Sub",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" resource.type=\"pubsub_subscription\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_MEAN",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "xPos":  24,
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Antigüedad del mensaje más viejo",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"pubsub.googleapis.com/subscription/oldest_unacked_message_age\" resource.type=\"pubsub_subscription\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_MAX",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_MAX"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "yPos":  16,
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Retraso del sistema Dataflow (System Lag)",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"dataflow.googleapis.com/job/system_lag\" resource.type=\"dataflow_job\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_MAX",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_MAX"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "xPos":  24,
+                                           "yPos":  16,
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Frescura del dato (Watermark Age)",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"dataflow.googleapis.com/job/data_watermark_age\" resource.type=\"dataflow_job\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_MEAN",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "yPos":  32,
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Throughput Dataflow (Elementos/seg)",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"dataflow.googleapis.com/job/elements_produced_count\" resource.type=\"dataflow_job\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_RATE",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "xPos":  24,
+                                           "yPos":  32,
+                                           "width":  24,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Filas insertadas en BigQuery",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"bigquery.googleapis.com/storage/uploaded_row_count\" resource.type=\"bigquery_dataset\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_RATE",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "yPos":  48,
+                                           "width":  16,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "CPU Workers Dataflow (%)",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"compute.googleapis.com/instance/cpu/utilization\" resource.type=\"gce_instance\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_MEAN",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_MEAN"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "xPos":  16,
+                                           "yPos":  48,
+                                           "width":  16,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Bytes escaneados BigQuery",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"bigquery.googleapis.com/query/scanned_bytes\" resource.type=\"bigquery_project\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_SUM",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       },
+                                       {
+                                           "xPos":  32,
+                                           "yPos":  48,
+                                           "width":  16,
+                                           "height":  16,
+                                           "widget":  {
+                                                          "title":  "Errores BigQuery (Logs ERROR)",
+                                                          "xyChart":  {
+                                                                          "dataSets":  [
+                                                                                           {
+                                                                                               "timeSeriesQuery":  {
+                                                                                                                       "timeSeriesFilter":  {
+                                                                                                                                                "filter":  "metric.type=\"logging.googleapis.com/log_entry_count\" resource.type=\"bigquery_resource\" metric.labels.severity=\"ERROR\"",
+                                                                                                                                                "aggregation":  {
+                                                                                                                                                                    "alignmentPeriod":  "60s",
+                                                                                                                                                                    "perSeriesAligner":  "ALIGN_SUM",
+                                                                                                                                                                    "crossSeriesReducer":  "REDUCE_SUM"
+                                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                   },
+                                                                                               "plotType":  "LINE",
+                                                                                               "minAlignmentPeriod":  "60s",
+                                                                                               "targetAxis":  "Y1"
+                                                                                           }
+                                                                                       ],
+                                                                          "yAxis":  {
+                                                                                        "scale":  "LINEAR"
+                                                                                    },
+                                                                          "chartOptions":  {
+                                                                                               "mode":  "COLOR"
+                                                                                           }
+                                                                      }
+                                                      }
+                                       }
+                                   ]
+                     }
 }

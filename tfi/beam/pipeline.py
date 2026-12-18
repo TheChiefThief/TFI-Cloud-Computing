@@ -145,56 +145,22 @@ class AsignarEventTime(beam.DoFn):
 
 
 class CombinadorDeduplicacion(beam.CombineFn):
-    """Retiene solo el primer mensaje por clave unica y cuenta duplicados sin bufferizar listas."""
+    """Retiene el primer mensaje por clave unica para Capa Plata."""
 
     def create_accumulator(self):
         return None
 
     def add_input(self, acc, dato):
-        if acc is None:
-            return (dato, 1)
-        return (acc[0], acc[1] + 1)
+        return dato if acc is None else acc
 
     def merge_accumulators(self, acumuladores):
-        primer_dato = None
-        total = 0
         for acc in acumuladores:
-            if acc is None:
-                continue
-            if primer_dato is None:
-                primer_dato = acc[0]
-            total += acc[1]
-        if primer_dato is None:
-            return None
-        return (primer_dato, total)
+            if acc is not None:
+                return acc
+        return None
 
     def extract_output(self, acc):
         return acc
-
-
-class EmitirUnicoYMetricas(beam.DoFn):
-    """Emite el mensaje unico y actualiza contadores de duplicados y datos tardios."""
-
-    def __init__(self):
-        self.contador_duplicados = Metrics.counter("pipeline_taxis", "mensajes_duplicados")
-        self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
-
-    def process(self, elemento, pane_info=beam.DoFn.PaneInfoParam):
-        _, resultado = elemento
-        if resultado is None:
-            return
-        primer_dato, total = resultado
-        if total > 1:
-            self.contador_duplicados.inc(total - 1)
-        if pane_info.timing == PaneInfoTiming.LATE:
-            self.contador_tardios.inc()
-            logging.warning(json.dumps({
-                "severity": "WARNING",
-                "evento": "MENSAJE_TARDIO_RECIBIDO",
-                "ride_id": str(primer_dato["ride_id"]),
-                "event_timestamp": str(primer_dato["timestamp"]),
-            }))
-        yield primer_dato
 
 
 def formatear_capa_plata(dato):
@@ -211,29 +177,94 @@ def formatear_capa_plata(dato):
     }
 
 
-class CombinadorMetricasMinuto(beam.CombineFn):
-    """Calcula viajes unicos, pasajeros e ingresos dentro de cada ventana de 1 minuto."""
+class CombinadorMinutoPorViaje(beam.CombineFn):
+    """Deduplica y resume cada ride_id dentro de 1 minuto (~4k claves/min, sin dict global)."""
 
     def create_accumulator(self):
-        return {"rides_pax": {}, "ingresos": 0.0}
+        return None
 
     def add_input(self, acc, dato):
-        acc["rides_pax"][dato["ride_id"]] = int(dato["passenger_count"])
-        acc["ingresos"] += float(dato["meter_increment"])
+        pt_key = (dato.get("point_idx"), str(dato["timestamp"]))
+        pax = int(dato["passenger_count"])
+        inc = float(dato["meter_increment"])
+        if acc is None:
+            return [pax, {pt_key: inc}, 0]
+        if pt_key in acc[1]:
+            acc[2] += 1
+        else:
+            acc[1][pt_key] = inc
+            if pax > acc[0]:
+                acc[0] = pax
         return acc
 
     def merge_accumulators(self, acumuladores):
-        merged = {"rides_pax": {}, "ingresos": 0.0}
+        merged = None
         for acc in acumuladores:
-            merged["rides_pax"].update(acc["rides_pax"])
-            merged["ingresos"] += acc["ingresos"]
+            if acc is None:
+                continue
+            if merged is None:
+                merged = [acc[0], dict(acc[1]), acc[2]]
+                continue
+            if acc[0] > merged[0]:
+                merged[0] = acc[0]
+            merged[2] += acc[2]
+            for pt_key, inc in acc[1].items():
+                if pt_key in merged[1]:
+                    merged[2] += 1
+                else:
+                    merged[1][pt_key] = inc
         return merged
 
     def extract_output(self, acc):
+        if acc is None:
+            return None
+        return (acc[0], sum(acc[1].values()), acc[2])
+
+
+class EmitirResumenMinutoPorViaje(beam.DoFn):
+    """Actualiza contadores de duplicados/tardios y emite 3 escalares por viaje en la ventana."""
+
+    def __init__(self):
+        self.contador_duplicados = Metrics.counter("pipeline_taxis", "mensajes_duplicados")
+        self.contador_tardios = Metrics.counter("pipeline_taxis", "mensajes_tardios")
+
+    def process(self, elemento, pane_info=beam.DoFn.PaneInfoParam):
+        _, resumen = elemento
+        if resumen is None:
+            return
+        max_pax, ingresos_viaje, dups = resumen
+        if dups > 0:
+            self.contador_duplicados.inc(dups)
+        if pane_info.timing == PaneInfoTiming.LATE:
+            self.contador_tardios.inc()
+        yield (1, max_pax, ingresos_viaje)
+
+
+class CombinadorTotalesMinuto(beam.CombineFn):
+    """Suma unicamente 3 escalares por ventana de 1 minuto (viajes, pasajeros, ingresos)."""
+
+    def create_accumulator(self):
+        return [0, 0, 0.0]
+
+    def add_input(self, acc, item):
+        acc[0] += item[0]
+        acc[1] += item[1]
+        acc[2] += item[2]
+        return acc
+
+    def merge_accumulators(self, acumuladores):
+        total = [0, 0, 0.0]
+        for acc in acumuladores:
+            total[0] += acc[0]
+            total[1] += acc[1]
+            total[2] += acc[2]
+        return total
+
+    def extract_output(self, acc):
         return {
-            "viajes_en_curso": len(acc["rides_pax"]),
-            "total_pasajeros": sum(acc["rides_pax"].values()),
-            "ingresos_estimados": round(acc["ingresos"], 4),
+            "viajes_en_curso": acc[0],
+            "total_pasajeros": acc[1],
+            "ingresos_estimados": round(acc[2], 4),
         }
 
 
@@ -260,7 +291,7 @@ class FormatearMetricasMinuto(beam.DoFn):
 
 
 class CombinadorResumenViaje(beam.CombineFn):
-    """Combina eventos de una sesion por ride_id en estado O(1) sin retener mensajes crudos."""
+    """Combina eventos de una sesion por ride_id en estado O(1) idempotente."""
 
     def create_accumulator(self):
         return None
@@ -376,47 +407,48 @@ def run():
             )
         )
 
-        # 3. Event Time y Deduplicacion liviana con CombinePerKey (ventana 30s + 120s lateness)
-        limpios = (
+        # 3. Event Time directo (fan-out sin shuffle previo de 100% del trafico)
+        con_event_time = (
             resultados.validos
             | "Asignar Event Time" >> beam.ParDo(AsignarEventTime())
-            | "Ventana deduplicar" >> beam.WindowInto(
-                FixedWindows(30),
+        )
+
+        # 4. Rama Plata: filtra pickup/dropoff PRIMERO (0.52% del trafico) y luego deduplica
+        capa_plata = (
+            con_event_time
+            | "Plata: Filtrar pickup/dropoff" >> beam.Filter(lambda d: d["ride_status"] in ("pickup", "dropoff"))
+            | "Plata: Ventana dedup 60s" >> beam.WindowInto(
+                FixedWindows(60),
                 trigger=AfterWatermark(late=AfterCount(1)),
                 accumulation_mode=AccumulationMode.DISCARDING,
                 allowed_lateness=120,
             )
-            | "Crear clave unica" >> beam.Map(
-                lambda d: ((d["ride_id"], d.get("point_idx"), d["timestamp"]), d)
-            )
-            | "Deduplicar por clave" >> beam.CombinePerKey(CombinadorDeduplicacion())
-            | "Emitir unico" >> beam.ParDo(EmitirUnicoYMetricas())
-        )
-
-        # 4. Rama Plata (solo inicio y fin de viaje)
-        capa_plata = (
-            limpios
+            | "Plata: Clave unica" >> beam.Map(lambda d: ((d["ride_id"], d["ride_status"], str(d["timestamp"])), d))
+            | "Plata: Deduplicar" >> beam.CombinePerKey(CombinadorDeduplicacion())
+            | "Plata: Extraer unico" >> beam.FlatMap(lambda kv: [kv[1]] if kv[1] is not None else [])
             | "Plata: Ventana global" >> beam.WindowInto(GlobalWindows())
-            | "Plata: Filtrar pickup/dropoff" >> beam.Filter(lambda d: d["ride_status"] in ("pickup", "dropoff"))
             | "Plata: Formatear esquema" >> beam.Map(formatear_capa_plata)
         )
 
-        # 5. Rama Oro 1 (ventanas fijas de 1 minuto con fanout y allowed_lateness=120s)
+        # 5. Rama Oro 1: deduplica y resume por ride_id dentro de 60s -> suma 3 escalares con fanout
         oro_minuto = (
-            limpios
+            con_event_time
             | "Oro Minuto: Ventana 60s" >> beam.WindowInto(
                 FixedWindows(60),
                 trigger=AfterWatermark(late=AfterAny(AfterCount(50), AfterProcessingTime(15))),
                 accumulation_mode=AccumulationMode.ACCUMULATING,
                 allowed_lateness=120,
             )
-            | "Oro Minuto: Agregar" >> beam.CombineGlobally(CombinadorMetricasMinuto()).without_defaults().with_fanout(4)
+            | "Oro Minuto: Clave ride_id" >> beam.Map(lambda d: (d["ride_id"], d))
+            | "Oro Minuto: Resumir viaje" >> beam.CombinePerKey(CombinadorMinutoPorViaje())
+            | "Oro Minuto: Emitir escalares" >> beam.ParDo(EmitirResumenMinutoPorViaje())
+            | "Oro Minuto: Agregar" >> beam.CombineGlobally(CombinadorTotalesMinuto()).without_defaults().with_fanout(4)
             | "Oro Minuto: Formatear" >> beam.ParDo(FormatearMetricasMinuto())
         )
 
-        # 6. Rama Oro 2 (ventanas de sesion de 5 minutos por ride_id con estado O(1))
+        # 6. Rama Oro 2: ventanas de sesion de 5 minutos por ride_id con estado O(1)
         oro_viajes = (
-            limpios
+            con_event_time
             | "Oro Viajes: Sesion 300s" >> beam.WindowInto(
                 Sessions(300),
                 trigger=AfterWatermark(late=AfterAny(AfterCount(20), AfterProcessingTime(30))),

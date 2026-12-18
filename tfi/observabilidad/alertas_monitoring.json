@@ -1,173 +1,173 @@
-[
-  {
-    "alertStrategy": {
-      "notificationPrompts": [
-        "OPENED"
-      ]
+﻿[
+    {
+        "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/11918557428631263482",
+        "displayName":  "TFI - Job Dataflow Fallido",
+        "combiner":  "OR",
+        "creationRecord":  {
+                               "mutateTime":  "2026-12-15T23:43:48.581319226Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "mutationRecord":  {
+                               "mutateTime":  "2026-12-15T23:43:48.581319226Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "conditions":  [
+                           {
+                               "conditionThreshold":  {
+                                                          "filter":  "resource.type = \"dataflow_job\" AND metric.type = \"dataflow.googleapis.com/job/is_failed\"",
+                                                          "comparison":  "COMPARISON_GT",
+                                                          "duration":  "60s",
+                                                          "trigger":  {
+                                                                          "count":  1
+                                                                      },
+                                                          "aggregations":  [
+                                                                               {
+                                                                                   "alignmentPeriod":  "300s",
+                                                                                   "perSeriesAligner":  "ALIGN_MEAN"
+                                                                               }
+                                                                           ]
+                                                      },
+                               "displayName":  "Dataflow Job - Failed",
+                               "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/11918557428631263482/conditions/11918557428631263313"
+                           }
+                       ],
+        "notificationChannels":  [
+                                     "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
+                                 ],
+        "enabled":  true,
+        "alertStrategy":  {
+                              "notificationPrompts":  [
+                                                          "OPENED"
+                                                      ]
+                          }
     },
-    "combiner": "OR",
-    "conditions": [
-      {
-        "conditionThreshold": {
-          "aggregations": [
-            {
-              "alignmentPeriod": "300s",
-              "perSeriesAligner": "ALIGN_MEAN"
-            }
-          ],
-          "comparison": "COMPARISON_GT",
-          "duration": "60s",
-          "filter": "resource.type = \"dataflow_job\" AND metric.type = \"dataflow.googleapis.com/job/is_failed\"",
-          "trigger": {
-            "count": 1
-          }
-        },
-        "displayName": "Dataflow Job - Failed",
-        "name": "projects/tfi-cloud-taxis-2026/alertPolicies/11918557428631263482/conditions/11918557428631263313"
-      }
-    ],
-    "creationRecord": {
-      "mutateTime": "2026-12-15T23:43:48.581319226Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
+    {
+        "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/15368210409259713901",
+        "displayName":  "TFI - Backlog Alto en PubSub",
+        "combiner":  "OR",
+        "creationRecord":  {
+                               "mutateTime":  "2026-12-15T23:39:18.883665892Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "mutationRecord":  {
+                               "mutateTime":  "2026-12-15T23:39:18.883665892Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "conditions":  [
+                           {
+                               "conditionThreshold":  {
+                                                          "filter":  "resource.type = \"pubsub_subscription\" AND metric.type = \"pubsub.googleapis.com/subscription/num_undelivered_messages\"",
+                                                          "comparison":  "COMPARISON_GT",
+                                                          "thresholdValue":  10000,
+                                                          "duration":  "120s",
+                                                          "trigger":  {
+                                                                          "count":  1
+                                                                      },
+                                                          "aggregations":  [
+                                                                               {
+                                                                                   "alignmentPeriod":  "300s",
+                                                                                   "perSeriesAligner":  "ALIGN_MEAN"
+                                                                               }
+                                                                           ]
+                                                      },
+                               "displayName":  "Cloud Pub/Sub Subscription - Unacked messages",
+                               "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/15368210409259713901/conditions/15368210409259713012"
+                           }
+                       ],
+        "notificationChannels":  [
+                                     "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
+                                 ],
+        "enabled":  true,
+        "alertStrategy":  {
+                              "notificationPrompts":  [
+                                                          "OPENED"
+                                                      ]
+                          }
     },
-    "displayName": "TFI - Job Dataflow Fallido",
-    "enabled": true,
-    "mutationRecord": {
-      "mutateTime": "2026-12-15T23:43:48.581319226Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
+    {
+        "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/16991771338471818485",
+        "displayName":  "TFI - Errores Elevados en DLQ",
+        "combiner":  "OR",
+        "creationRecord":  {
+                               "mutateTime":  "2026-12-15T23:42:41.183760696Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "mutationRecord":  {
+                               "mutateTime":  "2026-12-17T23:27:09.024962605Z",
+                               "mutatedBy":  "faviotadeomoya@gmail.com"
+                           },
+        "conditions":  [
+                           {
+                               "conditionThreshold":  {
+                                                          "filter":  "resource.type = \"bigquery_dataset\" AND resource.labels.dataset_id = \"taxis_errores\" AND metric.type = \"bigquery.googleapis.com/storage/uploaded_row_count\"",
+                                                          "comparison":  "COMPARISON_GT",
+                                                          "thresholdValue":  50,
+                                                          "duration":  "60s",
+                                                          "trigger":  {
+                                                                          "count":  1
+                                                                      },
+                                                          "aggregations":  [
+                                                                               {
+                                                                                   "alignmentPeriod":  "60s",
+                                                                                   "perSeriesAligner":  "ALIGN_SUM"
+                                                                               }
+                                                                           ]
+                                                      },
+                               "displayName":  "BigQuery Dataset - Uploaded rows",
+                               "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/16991771338471818485/conditions/16991771338471819378"
+                           }
+                       ],
+        "notificationChannels":  [
+                                     "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
+                                 ],
+        "enabled":  true,
+        "alertStrategy":  {
+                              "notificationPrompts":  [
+                                                          "OPENED"
+                                                      ]
+                          }
     },
-    "name": "projects/tfi-cloud-taxis-2026/alertPolicies/11918557428631263482",
-    "notificationChannels": [
-      "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
-    ]
-  },
-  {
-    "alertStrategy": {
-      "notificationPrompts": [
-        "OPENED"
-      ]
-    },
-    "combiner": "OR",
-    "conditions": [
-      {
-        "conditionThreshold": {
-          "aggregations": [
-            {
-              "alignmentPeriod": "300s",
-              "perSeriesAligner": "ALIGN_MEAN"
-            }
-          ],
-          "comparison": "COMPARISON_GT",
-          "duration": "120s",
-          "filter": "resource.type = \"pubsub_subscription\" AND metric.type = \"pubsub.googleapis.com/subscription/num_undelivered_messages\"",
-          "thresholdValue": 10000.0,
-          "trigger": {
-            "count": 1
-          }
-        },
-        "displayName": "Cloud Pub/Sub Subscription - Unacked messages",
-        "name": "projects/tfi-cloud-taxis-2026/alertPolicies/15368210409259713901/conditions/15368210409259713012"
-      }
-    ],
-    "creationRecord": {
-      "mutateTime": "2026-12-15T23:39:18.883665892Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "displayName": "TFI - Backlog Alto en PubSub",
-    "enabled": true,
-    "mutationRecord": {
-      "mutateTime": "2026-12-15T23:39:18.883665892Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "name": "projects/tfi-cloud-taxis-2026/alertPolicies/15368210409259713901",
-    "notificationChannels": [
-      "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
-    ]
-  },
-  {
-    "alertStrategy": {
-      "notificationPrompts": [
-        "OPENED"
-      ]
-    },
-    "combiner": "OR",
-    "conditions": [
-      {
-        "conditionThreshold": {
-          "aggregations": [
-            {
-              "alignmentPeriod": "300s",
-              "perSeriesAligner": "ALIGN_RATE"
-            }
-          ],
-          "comparison": "COMPARISON_GT",
-          "duration": "60s",
-          "filter": "resource.type = \"bigquery_dataset\" AND metric.type = \"bigquery.googleapis.com/storage/uploaded_row_count\"",
-          "thresholdValue": 50.0,
-          "trigger": {
-            "count": 1
-          }
-        },
-        "displayName": "BigQuery Dataset - Uploaded rows",
-        "name": "projects/tfi-cloud-taxis-2026/alertPolicies/16991771338471818485/conditions/16991771338471819378"
-      }
-    ],
-    "creationRecord": {
-      "mutateTime": "2026-12-15T23:42:41.183760696Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "displayName": "TFI - Errores Elevados en DLQ",
-    "enabled": true,
-    "mutationRecord": {
-      "mutateTime": "2026-12-15T23:42:41.183760696Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "name": "projects/tfi-cloud-taxis-2026/alertPolicies/16991771338471818485",
-    "notificationChannels": [
-      "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
-    ]
-  },
-  {
-    "alertStrategy": {
-      "notificationPrompts": [
-        "OPENED"
-      ]
-    },
-    "combiner": "OR",
-    "conditions": [
-      {
-        "conditionThreshold": {
-          "aggregations": [
-            {
-              "alignmentPeriod": "300s",
-              "perSeriesAligner": "ALIGN_MEAN"
-            }
-          ],
-          "comparison": "COMPARISON_GT",
-          "duration": "120s",
-          "filter": "resource.type = \"dataflow_job\" AND metric.type = \"dataflow.googleapis.com/job/system_lag\"",
-          "thresholdValue": 0.12,
-          "trigger": {
-            "count": 1
-          }
-        },
-        "displayName": "Dataflow Job - System lag",
-        "name": "projects/tfi-cloud-taxis-2026/alertPolicies/4647973327267408432/conditions/4647973327267409755"
-      }
-    ],
-    "creationRecord": {
-      "mutateTime": "2026-12-15T23:41:07.670176234Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "displayName": "TFI - System Lag Alto en Dataflow",
-    "enabled": true,
-    "mutationRecord": {
-      "mutateTime": "2026-12-15T23:41:07.670176234Z",
-      "mutatedBy": "julianruizlo010@gmail.com"
-    },
-    "name": "projects/tfi-cloud-taxis-2026/alertPolicies/4647973327267408432",
-    "notificationChannels": [
-      "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
-    ]
-  }
+    {
+        "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/4647973327267408432",
+        "displayName":  "TFI - System Lag Alto en Dataflow",
+        "combiner":  "OR",
+        "creationRecord":  {
+                               "mutateTime":  "2026-12-15T23:41:07.670176234Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "mutationRecord":  {
+                               "mutateTime":  "2026-12-16T16:33:47.281604152Z",
+                               "mutatedBy":  "julianruizlo010@gmail.com"
+                           },
+        "conditions":  [
+                           {
+                               "conditionThreshold":  {
+                                                          "filter":  "resource.type = \"dataflow_job\" AND metric.type = \"dataflow.googleapis.com/job/system_lag\"",
+                                                          "comparison":  "COMPARISON_GT",
+                                                          "thresholdValue":  180,
+                                                          "duration":  "120s",
+                                                          "trigger":  {
+                                                                          "count":  1
+                                                                      },
+                                                          "aggregations":  [
+                                                                               {
+                                                                                   "alignmentPeriod":  "300s",
+                                                                                   "perSeriesAligner":  "ALIGN_MEAN"
+                                                                               }
+                                                                           ]
+                                                      },
+                               "displayName":  "Dataflow Job - System lag",
+                               "name":  "projects/tfi-cloud-taxis-2026/alertPolicies/4647973327267408432/conditions/4698900463212245566"
+                           }
+                       ],
+        "notificationChannels":  [
+                                     "projects/tfi-cloud-taxis-2026/notificationChannels/11351246812020176186"
+                                 ],
+        "enabled":  true,
+        "alertStrategy":  {
+                              "notificationPrompts":  [
+                                                          "OPENED"
+                                                      ]
+                          }
+    }
 ]

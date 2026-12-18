@@ -1,0 +1,50 @@
+﻿{
+    "serviceLevelObjectives":  [
+                                   {
+                                       "name":  "projects/386842366237/services/ZDfRpJp8RxWd54K6PMnC8Q/serviceLevelObjectives/K_Vqf6iIRLCCz1dI9NQgtg",
+                                       "serviceLevelIndicator":  {
+                                                                     "windowsBased":  {
+                                                                                          "windowPeriod":  "60s",
+                                                                                          "metricSumInRange":  {
+                                                                                                                   "timeSeries":  "metric.type=\"dataflow.googleapis.com/job/system_lag\" resource.type=\"dataflow_job\"",
+                                                                                                                   "range":  {
+                                                                                                                                 "min":  -9007199254740991,
+                                                                                                                                 "max":  60
+                                                                                                                             }
+                                                                                                               }
+                                                                                      }
+                                                                 },
+                                       "goal":  0.995,
+                                       "calendarPeriod":  "WEEK",
+                                       "displayName":  "SLO 2 (Latencia): Métrica"
+                                   },
+                                   {
+                                       "name":  "projects/386842366237/services/ZDfRpJp8RxWd54K6PMnC8Q/serviceLevelObjectives/LtJMMF55Rm6s4T5_mO_86A",
+                                       "serviceLevelIndicator":  {
+                                                                     "windowsBased":  {
+                                                                                          "windowPeriod":  "60s",
+                                                                                          "metricSumInRange":  {
+                                                                                                                   "timeSeries":  "metric.type=\"dataflow.googleapis.com/job/data_watermark_age\" resource.type=\"dataflow_job\"",
+                                                                                                                   "range":  {
+                                                                                                                                 "min":  -9007199254740991,
+                                                                                                                                 "max":  120
+                                                                                                                             }
+                                                                                                               }
+                                                                                      }
+                                                                 },
+                                       "goal":  0.99,
+                                       "calendarPeriod":  "WEEK",
+                                       "displayName":  "SLO 1 (Frescura): Métrica"
+                                   }
+                               ],
+    "service":  {
+                    "name":  "projects/386842366237/services/ZDfRpJp8RxWd54K6PMnC8Q",
+                    "displayName":  "Pipeline Streaming Taxis NYC",
+                    "custom":  {
+
+                               },
+                    "telemetry":  {
+
+                                  }
+                }
+}
